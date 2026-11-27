@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     PLUGGY_WEBHOOK_SECRET: str = ""
     PLUGGY_ITEM_NUBANK: str = "9bbc4ce2-443c-4c34-bb87-bcc5826d6b20"
 
+    # Token de serviço somente-leitura para integração direta do agente Hermes (opcional)
+    HERMES_API_TOKEN: str = ""
+
     # JWT e Segurança
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
     REFRESH_TOKEN_EXPIRE_DAYS: int = 14

@@ -1,0 +1,126 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { OverviewPage } from './OverviewPage';
+import { api } from '@/lib/api/client';
+
+// Mock ECharts wrapper para ambiente jsdom
+vi.mock('@/components/charts/BaseChart', () => ({
+  BaseChart: ({ ariaLabel }: { ariaLabel?: string }) => (
+    <div data-testid="mock-chart" aria-label={ariaLabel} />
+  ),
+}));
+
+vi.mock('@/lib/api/client', () => ({
+  api: {
+    get: vi.fn(),
+    post: vi.fn(),
+  },
+}));
+
+describe('OverviewPage (Modo Foco Visual v2.1)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    (api.get as any).mockImplementation(async (url: string) => {
+      if (url === '/dashboard/weekly-pulse') {
+        return {
+          as_of: '2026-11-27T12:00:00Z',
+          context_applied: 'HOUSEHOLD',
+          scope: 'day_to_day',
+          period: '2026-11',
+          week_start: '2026-11-23',
+          week_end: '2026-11-29',
+          week_label: '23 nov – 29 nov',
+          days_elapsed_in_week: 5,
+          days_remaining_in_week: 2,
+          spent_this_week: '240.00',
+          weekly_target: '400.00',
+          remaining_this_week: '160.00',
+          pct_of_target: 60.0,
+          target_source: 'budget',
+          status: 'ON_TRACK',
+          avg_previous_weeks: '320.00',
+          variation_vs_prev_weeks_pct: -25.0,
+          daily_breakdown: [
+            { date: '2026-11-23', weekday: 'Seg', amount: '60.00', tx_count: 2, is_today: false, is_future: false },
+            { date: '2026-11-27', weekday: 'Sex', amount: '80.00', tx_count: 1, is_today: true, is_future: false },
+          ],
+          recent_weeks: [
+            { label: '02 nov', start_date: '2026-11-02', end_date: '2026-11-08', amount: '310.00', is_current: false },
+            { label: 'Esta sem.', start_date: '2026-11-23', end_date: '2026-11-29', amount: '240.00', is_current: true },
+          ],
+          top_categories: [
+            { name: '🛒 Alimentação', amount: '160.00', tx_count: 3, pct_of_week: 66.7 },
+          ],
+          top_transactions: [],
+          story_headline: 'Semana no ritmo: você ainda tem R$ 160,00 livres de R$ 400,00 no dia a dia.',
+        };
+      }
+      if (url === '/dashboard/overview') {
+        return {
+          as_of: '2026-11-27T12:00:00Z',
+          context_applied: 'HOUSEHOLD',
+          liquid_balance: '3200.00',
+          monthly_income: '9000.00',
+          monthly_expenses: '3100.00',
+          monthly_net: '5900.00',
+          pending_bills_amount: '450.00',
+          three_month_avg_income: '8800.00',
+          three_month_avg_expenses: '3600.00',
+          net_worth: '25000.00',
+          has_attention_connections: false,
+          has_stale_connections: false,
+          total_budget: '3542.00',
+          month_elapsed_pct: 90.0,
+          period: '2026-11',
+        };
+      }
+      if (url === '/dashboard/cashflow') {
+        return [
+          { month: '2026-08', income: '8500.00', expenses: '3500.00', net: '5000.00' },
+          { month: '2026-09', income: '8900.00', expenses: '3700.00', net: '5200.00' },
+          { month: '2026-10', income: '9000.00', expenses: '3600.00', net: '5400.00' },
+          { month: '2026-11', income: '9000.00', expenses: '3100.00', net: '5900.00' },
+        ];
+      }
+      if (url === '/categories/summary') {
+        return [
+          {
+            id: 'cat-1',
+            name: '🛒 Alimentação',
+            is_essential: true,
+            budget_amount: '500.00',
+            current_amount: '420.00',
+            difference: '80.00',
+            average_3m: '480.00',
+            difference_percent: -12.5,
+          },
+        ];
+      }
+      return [];
+    });
+  });
+
+  it('renderiza os 3 atos de storytelling (Pulso Semanal, Mês vs 3m e Categorias)', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <OverviewPage />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/Semana no ritmo/i)).toBeDefined();
+    });
+
+    expect(screen.getByText(/1\. Esta Semana/i)).toBeDefined();
+    expect(screen.getByText(/2\. Visão do Mês vs\. Últimos 3 Meses/i)).toBeDefined();
+    expect(screen.getByText(/3\. Onde Foi o Dinheiro no Mês/i)).toBeDefined();
+    expect(screen.getByText('No ritmo')).toBeDefined();
+    expect(screen.getByText(/Mês mais leve/i)).toBeDefined();
+  });
+});

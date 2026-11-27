@@ -407,3 +407,208 @@ async def test_transaction_categorization_and_rbac(
         json={"category_id": str(cat.id)},
     )
     assert patch_forbidden.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_dashboard_weekly_pulse_day_to_day_scope(
+    async_client: AsyncClient,
+    test_db_session: AsyncSession,
+):
+    """
+    Valida o endpoint /dashboard/weekly-pulse:
+    - Separa gastos do dia a dia (scope=day_to_day) de contas fixas (Moradia)
+    - Calcula gasto da semana ativa, teto semanal e breakdown de 7 dias
+    """
+    admin = User(
+        email="admin_weekly@example.com",
+        password_hash=hash_password("password123"),
+        name="Admin Weekly",
+        role=UserRole.ADMIN,
+        is_active=True,
+    )
+    test_db_session.add(admin)
+    await test_db_session.flush()
+
+    conn = FinancialConnection(
+        owner_user_id=admin.id,
+        pluggy_item_id="item-weekly-01",
+        connector_id=1,
+        institution_name="Nubank",
+        status=ConnectionStatus.CONNECTED,
+    )
+    test_db_session.add(conn)
+    await test_db_session.flush()
+
+    acc = Account(
+        connection_id=conn.id,
+        pluggy_account_id="acc-weekly-01",
+        name="Nubank C/C",
+        type=AccountType.BANK,
+        current_balance=Decimal("2500.00"),
+        owner_context=FinancialContext.HOUSEHOLD,
+        is_active=True,
+    )
+    cat_moradia = Category(
+        id=uuid.uuid4(),
+        name="🏠 Moradia",
+        context=FinancialContext.HOUSEHOLD,
+        is_essential=True,
+        budget_amount=Decimal("1800.00"),
+    )
+    cat_alimentacao = Category(
+        id=uuid.uuid4(),
+        name="🛒 Alimentação",
+        context=FinancialContext.HOUSEHOLD,
+        is_essential=True,
+        budget_amount=Decimal("866.00"),  # ~200/semana
+    )
+    test_db_session.add_all([acc, cat_moradia, cat_alimentacao])
+    await test_db_session.flush()
+
+    now = datetime.now(timezone.utc)
+    tx_aluguel = Transaction(
+        account_id=acc.id,
+        pluggy_transaction_id="tx-weekly-aluguel",
+        date=now,
+        description="Aluguel",
+        amount=Decimal("1800.00"),
+        type=TransactionType.EXPENSE,
+        category_id=cat_moradia.id,
+        context=FinancialContext.HOUSEHOLD,
+    )
+    tx_mercado = Transaction(
+        account_id=acc.id,
+        pluggy_transaction_id="tx-weekly-mercado",
+        date=now,
+        description="Supermercado Dia",
+        amount=Decimal("120.00"),
+        type=TransactionType.EXPENSE,
+        category_id=cat_alimentacao.id,
+        context=FinancialContext.HOUSEHOLD,
+    )
+    test_db_session.add_all([tx_aluguel, tx_mercado])
+    await test_db_session.commit()
+
+    login_resp = await async_client.post(
+        "/api/v1/auth/login",
+        json={"email": "admin_weekly@example.com", "password": "password123"},
+    )
+    token = login_resp.json()["access_token"]
+
+    # Escopo day_to_day exclui Moradia (1800) e mantém Alimentação (120)
+    resp = await async_client.get(
+        "/api/v1/dashboard/weekly-pulse?scope=day_to_day",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["scope"] == "day_to_day"
+    assert Decimal(str(data["spent_this_week"])) == Decimal("120.00")
+    assert len(data["daily_breakdown"]) == 7
+    assert len(data["recent_weeks"]) == 4
+    assert data["top_categories"][0]["name"] == "🛒 Alimentação"
+
+    # Escopo all inclui Moradia + Alimentação (1920)
+    resp_all = await async_client.get(
+        "/api/v1/dashboard/weekly-pulse?scope=all",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert resp_all.status_code == 200
+    assert Decimal(str(resp_all.json()["spent_this_week"])) == Decimal("1920.00")
+
+
+@pytest.mark.asyncio
+async def test_hermes_briefing_with_yoy_and_recurring_reminders(
+    async_client: AsyncClient,
+    test_db_session: AsyncSession,
+    monkeypatch,
+):
+    """
+    Valida o endpoint /dashboard/hermes-briefing:
+    - Autenticação via header X-Hermes-Token
+    - Comparação YoY (mesmo mês do ano anterior)
+    - Auto-detecção de pagamento recorrente presente nos últimos meses e ainda não pago no mês atual
+    """
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "HERMES_API_TOKEN", "test-hermes-secret-123")
+
+    admin = User(
+        email="admin_hermes@example.com",
+        password_hash=hash_password("password123"),
+        name="Admin Hermes",
+        role=UserRole.ADMIN,
+        is_active=True,
+    )
+    test_db_session.add(admin)
+    await test_db_session.flush()
+
+    conn = FinancialConnection(
+        owner_user_id=admin.id,
+        pluggy_item_id="item-hermes-01",
+        connector_id=1,
+        institution_name="Nubank",
+        status=ConnectionStatus.CONNECTED,
+    )
+    test_db_session.add(conn)
+    await test_db_session.flush()
+
+    acc = Account(
+        connection_id=conn.id,
+        pluggy_account_id="acc-hermes-01",
+        name="Nubank C/C",
+        type=AccountType.BANK,
+        current_balance=Decimal("4000.00"),
+        owner_context=FinancialContext.HOUSEHOLD,
+        is_active=True,
+    )
+    test_db_session.add(acc)
+    await test_db_session.flush()
+
+    now = datetime.now(timezone.utc)
+    # Gasto do mesmo mês no ano anterior (YoY)
+    yoy_dt = datetime(now.year - 1, now.month, 10, 12, 0, 0, tzinfo=timezone.utc)
+    tx_yoy = Transaction(
+        account_id=acc.id,
+        pluggy_transaction_id="tx-hermes-yoy",
+        date=yoy_dt,
+        description="Gastos Ano Passado",
+        amount=Decimal("2000.00"),
+        type=TransactionType.EXPENSE,
+        context=FinancialContext.HOUSEHOLD,
+    )
+
+    # Recorrente (Internet Fibra) paga nos últimos 2 meses, mas ainda não paga neste mês
+    rec_txs = []
+    for m_back in [1, 2]:
+        pm = now.month - m_back
+        py = now.year
+        while pm <= 0:
+            pm += 12
+            py -= 1
+        rec_day = min(now.day + 2, 28)
+        rec_txs.append(
+            Transaction(
+                account_id=acc.id,
+                pluggy_transaction_id=f"tx-hermes-net-{m_back}",
+                date=datetime(py, pm, rec_day, 10, 0, 0, tzinfo=timezone.utc),
+                description="Internet Fibra Mensal",
+                amount=Decimal("120.00"),
+                type=TransactionType.EXPENSE,
+                context=FinancialContext.HOUSEHOLD,
+            )
+        )
+
+    test_db_session.add_all([tx_yoy] + rec_txs)
+    await test_db_session.commit()
+
+    resp = await async_client.get(
+        "/api/v1/dashboard/hermes-briefing?lookahead_days=31",
+        headers={"X-Hermes-Token": "test-hermes-secret-123"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["same_month_last_year"]["has_data"] is True
+    assert Decimal(str(data["same_month_last_year"]["expenses"])) == Decimal("2000.00")
+    assert any("Internet Fibra" in r["title"] for r in data["recurring_reminders"])
+    assert "Pulso da Semana" in data["compact_markdown"]

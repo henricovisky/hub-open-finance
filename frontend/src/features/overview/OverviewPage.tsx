@@ -2,35 +2,59 @@ import { useState, useMemo } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api/client';
-import { ChartCard } from '@/components/ui/ChartCard';
-import { InsightBanner } from '@/components/ui/InsightBanner';
 import { DataStatusBadge } from '@/components/ui/DataStatusBadge';
-import { FlowChart } from '@/components/charts/FlowChart';
 import { CategorySelector } from '@/components/ui/CategorySelector';
-import { formatMoney } from '@/lib/format';
+import {
+  WeeklyDailyBars,
+  WeeklyFourWeekTrend,
+  MonthlyThreeMonthComparison,
+} from '@/components/charts/WeeklyPulseCharts';
+import { formatMoney, formatCompactMoney } from '@/lib/format';
 import { formatDate } from '@/lib/dates';
 import { useTheme } from '@/app/providers/ThemeProvider';
 import {
-  Wallet,
-  TrendingUp,
-  TrendingDown,
-  DollarSign,
   RefreshCw,
-  CheckCircle,
+  CheckCircle2,
   AlertTriangle,
+  AlertCircle,
   ArrowRight,
   ArrowDownLeft,
   ArrowUpRight,
-  ShieldCheck,
-  Target,
-  FileSpreadsheet,
+  ChevronDown,
+  ChevronUp,
   Download,
-  LayoutGrid,
-  Table as TableIcon,
-  Search,
   Sparkles,
+  CalendarDays,
+  BarChart3,
+  Layers,
+  Wallet,
 } from 'lucide-react';
 import clsx from 'clsx';
+
+function StatusPill({ status }: { status: 'ON_TRACK' | 'ATTENTION' | 'OVER' | string }) {
+  if (status === 'OVER') {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-danger-bg text-danger border border-danger/30">
+        <AlertCircle className="w-3.5 h-3.5" />
+        Acima do teto
+      </span>
+    );
+  }
+  if (status === 'ATTENTION') {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-warning-bg text-warning border border-warning/30">
+        <AlertTriangle className="w-3.5 h-3.5" />
+        Ritmo acelerado
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-income-bg text-income border border-income/30">
+      <CheckCircle2 className="w-3.5 h-3.5" />
+      No ritmo
+    </span>
+  );
+}
 
 export function OverviewPage() {
   const [searchParams] = useSearchParams();
@@ -41,17 +65,24 @@ export function OverviewPage() {
   const context = searchParams.get('context') || 'HOUSEHOLD';
   const period = searchParams.get('period') || '';
 
-  const [activeBudgetTab, setActiveBudgetTab] = useState<'ALL' | 'ESSENTIAL' | 'NON_ESSENTIAL'>('ALL');
-  const [viewMode, setViewMode] = useState<'CARDS' | 'TABLE'>('CARDS');
-  const [searchTx, setSearchTx] = useState('');
+  // Controles leves de divulgação progressiva (sem sobrecarga na carga inicial)
+  const [weeklyScope, setWeeklyScope] = useState<'day_to_day' | 'all'>('day_to_day');
+  const [showWeeklyTx, setShowWeeklyTx] = useState(false);
+  const [activeCategoryTab, setActiveCategoryTab] = useState<'ALL' | 'ESSENTIAL' | 'NON_ESSENTIAL'>('ALL');
+  const [showAllCategories, setShowAllCategories] = useState(false);
+  const [showRecentTx, setShowRecentTx] = useState(false);
   const [syncSuccessMsg, setSyncSuccessMsg] = useState<string | null>(null);
 
-  // 1. KPIs e Resumo do Dashboard
-  const { data: overviewData, isLoading: isOverviewLoading } = useQuery({
-    queryKey: ['overview', context, period],
+  // 1. Pulso Semanal (Ato 1 — Gastos do dia a dia)
+  const { data: weeklyPulse, isLoading: isWeeklyLoading } = useQuery({
+    queryKey: ['weekly-pulse', context, period, weeklyScope],
     queryFn: async () => {
       try {
-        const res = await api.get<any>('/dashboard/overview', { context });
+        const res = await api.get<any>('/dashboard/weekly-pulse', {
+          context,
+          period: period || undefined,
+          scope: weeklyScope,
+        });
         return res.data || res;
       } catch {
         return null;
@@ -59,25 +90,32 @@ export function OverviewPage() {
     },
   });
 
-  // 2. Série de Fluxo de Caixa (G-01)
-  const { data: cashflowData, isLoading: isCashflowLoading } = useQuery({
-    queryKey: ['cashflow-series', context, period],
+  // 2. Resumo do Mês vs Média dos Últimos 3 Meses (Ato 2)
+  const { data: overviewData, isLoading: isOverviewLoading } = useQuery({
+    queryKey: ['overview', context, period],
     queryFn: async () => {
       try {
-        const res = await api.get<any>('/cashflow/series', { context, period, granularity: 'day' });
-        return res;
+        const res = await api.get<any>('/dashboard/overview', {
+          context,
+          period: period || undefined,
+        });
+        return res.data || res;
       } catch {
-        return { data: { points: [], totals: { income: '0.00', expenses: '0.00', net: '0.00' } } };
+        return null;
       }
     },
   });
 
-  // 3. Resumo de Categorias Orçado vs Realizado (Planilha Pessoal)
-  const { data: categoriesData = [], isLoading: isCategoriesLoading } = useQuery({
-    queryKey: ['categories-summary', context, period],
+  // 3. Série Mensal (Últimos 3 meses + Mês atual) para o gráfico de storytelling do Ato 2
+  const { data: monthlyHistory = [], isLoading: isMonthlyHistoryLoading } = useQuery({
+    queryKey: ['dashboard-cashflow-4m', context, period],
     queryFn: async () => {
       try {
-        const res = await api.get<any>('/categories/summary', { context, period });
+        const res = await api.get<any>('/dashboard/cashflow', {
+          context,
+          period: period || undefined,
+          months: 4,
+        });
         return Array.isArray(res) ? res : res.data || [];
       } catch {
         return [];
@@ -85,12 +123,29 @@ export function OverviewPage() {
     },
   });
 
-  // 4. Transações Reais da Conta Corrente Nubank
-  const { data: txData, isLoading: isTxLoading } = useQuery({
-    queryKey: ['recent-transactions', context],
+  // 4. Resumo de Categorias com média de 3 meses (Ato 3)
+  const { data: categoriesData = [], isLoading: isCategoriesLoading } = useQuery({
+    queryKey: ['categories-summary', context, period],
     queryFn: async () => {
       try {
-        const res = await api.get<any>('/transactions', { context, page_size: 50 });
+        const res = await api.get<any>('/categories/summary', {
+          context,
+          period: period || undefined,
+        });
+        return Array.isArray(res) ? res : res.data || [];
+      } catch {
+        return [];
+      }
+    },
+  });
+
+  // 5. Transações recentes — carregadas apenas quando o usuário expande (divulgação progressiva)
+  const { data: txData = [], isLoading: isTxLoading } = useQuery({
+    queryKey: ['recent-transactions', context],
+    enabled: showRecentTx,
+    queryFn: async () => {
+      try {
+        const res = await api.get<any>('/transactions', { context, page_size: 20 });
         return res.results || res.data || res.items || (Array.isArray(res) ? res : []);
       } catch {
         return [];
@@ -98,869 +153,869 @@ export function OverviewPage() {
     },
   });
 
-  // Mutação para Sincronização em 1-clique do Nubank
+  // Sincronização 1-clique
   const syncMutation = useMutation({
-    mutationFn: async () => {
-      return api.post('/connections/sync-nubank');
-    },
+    mutationFn: async () => api.post('/connections/sync-nubank'),
     onSuccess: (data: any) => {
+      queryClient.invalidateQueries({ queryKey: ['weekly-pulse'] });
       queryClient.invalidateQueries({ queryKey: ['overview'] });
-      queryClient.invalidateQueries({ queryKey: ['cashflow-series'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard-cashflow-4m'] });
       queryClient.invalidateQueries({ queryKey: ['categories-summary'] });
       queryClient.invalidateQueries({ queryKey: ['recent-transactions'] });
-      setSyncSuccessMsg(`Sincronizado com sucesso! ${data.records_read || 0} lançamentos verificados.`);
-      setTimeout(() => setSyncSuccessMsg(null), 5000);
+      setSyncSuccessMsg(`Sincronizado! ${data?.records_read || 0} lançamentos verificados.`);
+      setTimeout(() => setSyncSuccessMsg(null), 4000);
     },
   });
 
-  // Mutação para criar categorias padrão quando a lista estiver vazia
+  // Seed de categorias padrão se vazio
   const seedCategoriesMutation = useMutation({
-    mutationFn: async () => {
-      return api.post('/categories/seed-defaults');
-    },
+    mutationFn: async () => api.post('/categories/seed-defaults'),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['categories-summary'] });
-      queryClient.invalidateQueries({ queryKey: ['categories-list'] });
       queryClient.invalidateQueries({ queryKey: ['overview'] });
+      queryClient.invalidateQueries({ queryKey: ['weekly-pulse'] });
     },
   });
 
-  const totals = cashflowData?.data?.totals?.income !== undefined && cashflowData?.data?.totals?.income !== '0.00'
-    ? cashflowData.data.totals
-    : {
-        income: overviewData?.monthly_income !== undefined ? String(overviewData.monthly_income) : '0.00',
-        expenses: overviewData?.monthly_expenses !== undefined ? String(overviewData.monthly_expenses) : '0.00',
-        net: overviewData?.monthly_net !== undefined ? String(overviewData.monthly_net) : '0.00',
-      };
-
-  const points = cashflowData?.data?.points || [];
-  const transactions: any[] = Array.isArray(txData) ? txData : [];
-
-  // Mapeamento de CategoryId -> Category
+  // Map de categorias para o seletor inline
   const categoryMap = useMemo(() => {
     const map = new Map<string, any>();
-    categoriesData.forEach((c: any) => {
-      map.set(c.id, c);
-    });
+    categoriesData.forEach((c: any) => map.set(c.id, c));
     return map;
   }, [categoriesData]);
 
-  // Filtragem das categorias pelo agrupamento da planilha
-  const essentialCategories = categoriesData.filter((c: any) => c.is_essential);
-  const nonEssentialCategories = categoriesData.filter((c: any) => !c.is_essential);
+  // Cálculos do Ato 1 (Pulso Semanal)
+  const spentWeek = parseFloat(weeklyPulse?.spent_this_week || '0') || 0;
+  const targetWeek = parseFloat(weeklyPulse?.weekly_target || '0') || 0;
+  const remainingWeek = parseFloat(weeklyPulse?.remaining_this_week || '0') || 0;
+  const pctWeek = weeklyPulse?.pct_of_target ?? 0;
+  const daysRemaining = weeklyPulse?.days_remaining_in_week ?? 0;
+  const dailySafeAllowance =
+    remainingWeek > 0 && daysRemaining > 0 ? remainingWeek / daysRemaining : 0;
 
-  const displayedCategories =
-    activeBudgetTab === 'ESSENTIAL'
-      ? essentialCategories
-      : activeBudgetTab === 'NON_ESSENTIAL'
-      ? nonEssentialCategories
-      : categoriesData;
+  // Cálculos do Ato 2 (Mês vs Média 3 Meses)
+  const monthlyIncome = parseFloat(overviewData?.monthly_income || '0') || 0;
+  const monthlyExpenses = parseFloat(overviewData?.monthly_expenses || '0') || 0;
+  const monthlyNet = parseFloat(overviewData?.monthly_net || '0') || 0;
+  const avg3mExpenses = parseFloat(overviewData?.three_month_avg_expenses || '0') || 0;
+  const liquidBalance = parseFloat(overviewData?.liquid_balance || '0') || 0;
+  const totalBudget =
+    parseFloat(overviewData?.total_budget || '0') ||
+    categoriesData.reduce((acc: number, c: any) => acc + (parseFloat(c.budget_amount) || 0), 0);
 
-  // Cálculos de totais da tabela orçamentária
-  const totalBudgeted = categoriesData.reduce((acc: number, c: any) => acc + (parseFloat(c.budget_amount) || 0), 0);
-  const totalSpent = categoriesData.reduce((acc: number, c: any) => acc + (parseFloat(c.current_amount) || 0), 0);
-  const totalDiff = totalBudgeted - totalSpent;
-  const totalPercent = totalBudgeted > 0 ? (totalSpent / totalBudgeted) * 100 : 0;
+  const monthElapsedPct = overviewData?.month_elapsed_pct ?? 50;
+  const budgetUsedPct = totalBudget > 0 ? Math.min(200, (monthlyExpenses / totalBudget) * 100) : 0;
+  const diffVs3mPct =
+    avg3mExpenses > 0 ? ((monthlyExpenses - avg3mExpenses) / avg3mExpenses) * 100 : null;
 
-  const essentialBudgeted = essentialCategories.reduce((acc: number, c: any) => acc + (parseFloat(c.budget_amount) || 0), 0);
-  const essentialSpent = essentialCategories.reduce((acc: number, c: any) => acc + (parseFloat(c.current_amount) || 0), 0);
+  // Headline narrativa do Ato 2 (Mês vs 3 meses)
+  const monthlyHeadline = useMemo(() => {
+    if (isOverviewLoading) return 'Calculando o ritmo do seu mês...';
+    if (monthlyExpenses === 0 && monthlyIncome === 0) {
+      return 'Sem lançamentos registrados neste mês ainda.';
+    }
+    if (diffVs3mPct !== null) {
+      if (diffVs3mPct <= -8) {
+        return `Mês mais leve: você gastou ${Math.abs(diffVs3mPct).toFixed(0)}% abaixo da sua média dos últimos 3 meses.`;
+      }
+      if (diffVs3mPct >= 10) {
+        return `Mês mais pesado: saídas ${diffVs3mPct.toFixed(0)}% acima da média dos últimos 3 meses.`;
+      }
+      return `Mês estável: gastos alinhados com a sua média dos últimos 3 meses (${diffVs3mPct >= 0 ? '+' : ''}${diffVs3mPct.toFixed(0)}%).`;
+    }
+    if (totalBudget > 0) {
+      return `Você já usou ${budgetUsedPct.toFixed(0)}% do orçamento com ${monthElapsedPct.toFixed(0)}% do mês decorrido.`;
+    }
+    return `Resultado do mês em ${formatMoney(monthlyNet, hideValues)}.`;
+  }, [
+    isOverviewLoading,
+    monthlyExpenses,
+    monthlyIncome,
+    diffVs3mPct,
+    totalBudget,
+    budgetUsedPct,
+    monthElapsedPct,
+    monthlyNet,
+    hideValues,
+  ]);
 
-  const nonEssentialBudgeted = nonEssentialCategories.reduce((acc: number, c: any) => acc + (parseFloat(c.budget_amount) || 0), 0);
-  const nonEssentialSpent = nonEssentialCategories.reduce((acc: number, c: any) => acc + (parseFloat(c.current_amount) || 0), 0);
+  // Cálculos do Ato 3 (Categorias)
+  const essentialCategories = useMemo(
+    () => categoriesData.filter((c: any) => c.is_essential),
+    [categoriesData]
+  );
+  const nonEssentialCategories = useMemo(
+    () => categoriesData.filter((c: any) => !c.is_essential),
+    [categoriesData]
+  );
 
-  // Percentuais macro da metodologia da planilha
-  const pctEssencialOfTotal = totalSpent > 0 ? Math.round((essentialSpent / totalSpent) * 100) : 0;
-  const pctNonEssencialOfTotal = totalSpent > 0 ? Math.round((nonEssentialSpent / totalSpent) * 100) : 0;
+  const essentialSpent = essentialCategories.reduce(
+    (acc: number, c: any) => acc + (parseFloat(c.current_amount) || 0),
+    0
+  );
+  const nonEssentialSpent = nonEssentialCategories.reduce(
+    (acc: number, c: any) => acc + (parseFloat(c.current_amount) || 0),
+    0
+  );
+  const totalCatSpent = essentialSpent + nonEssentialSpent;
+  const pctEssential = totalCatSpent > 0 ? Math.round((essentialSpent / totalCatSpent) * 100) : 0;
+  const pctNonEssential = totalCatSpent > 0 ? 100 - pctEssential : 0;
 
-  // Helper para forma de pagamento
-  const getPaymentMethod = (tx: any) => {
-    const desc = (tx.description || '').toUpperCase();
-    if (desc.includes('PIX')) return 'PIX';
-    if (desc.includes('BOLETO') || desc.includes('PAGAMENTO')) return 'Boleto / TED';
-    if (desc.includes('DEBITO') || desc.includes('COMPRA NO DEBITO')) return 'Cartão de Débito';
-    if (desc.includes('TRANSFERENCIA') || desc.includes('TRANSF')) return 'Transferência';
-    return tx.type === 'INCOME' ? 'Crédito em C/C' : 'Débito em C/C';
-  };
+  const filteredCategories = useMemo(() => {
+    const base =
+      activeCategoryTab === 'ESSENTIAL'
+        ? essentialCategories
+        : activeCategoryTab === 'NON_ESSENTIAL'
+        ? nonEssentialCategories
+        : categoriesData;
+    // Ordena por maior gasto real no mês para destacar o que importa primeiro
+    return [...base].sort(
+      (a, b) => (parseFloat(b.current_amount) || 0) - (parseFloat(a.current_amount) || 0)
+    );
+  }, [activeCategoryTab, essentialCategories, nonEssentialCategories, categoriesData]);
 
-  // Filtragem de transações por busca de texto
-  const filteredTransactions = useMemo(() => {
-    if (!searchTx.trim()) return transactions;
-    const q = searchTx.toLowerCase();
-    return transactions.filter((t: any) => {
-      const desc = (t.description || '').toLowerCase();
-      const cat = t.category_id ? categoryMap.get(t.category_id)?.name?.toLowerCase() || '' : '';
-      return desc.includes(q) || cat.includes(q);
-    });
-  }, [transactions, searchTx, categoryMap]);
+  const visibleCategories = showAllCategories
+    ? filteredCategories
+    : filteredCategories.slice(0, 5);
 
-  // Exportação CSV no formato da planilha (Aba Rascunho Importação)
-  const exportToCSV = () => {
-    const headers = [
-      'Data',
-      'Descrição',
-      'Valor',
-      'Tipo',
-      'Macro-Categoria',
-      'Categoria',
-      'Conta',
-      'Forma de Pagamento',
-    ];
-    const rows = filteredTransactions.map((t: any) => {
-      const isIncome = t.type === 'INCOME';
-      const amt = (isIncome ? 1 : -1) * Math.abs(parseFloat(t.amount) || 0);
-      const cat = t.category_id ? categoryMap.get(t.category_id) : null;
-      const catName = cat ? cat.name : 'Outros';
-      const macro = isIncome ? 'Entradas' : cat?.is_essential ? 'Essencial' : 'Estilo de Vida';
-
-      return [
-        formatDate(t.date),
-        `"${(t.description || '').replace(/"/g, '""')}"`,
-        amt.toFixed(2).replace('.', ','),
-        isIncome ? 'Receita' : 'Despesa',
-        macro,
-        catName,
-        'Nubank (Conta Corrente)',
-        getPaymentMethod(t),
-      ];
-    });
-
-    const csvContent =
-      'data:text/csv;charset=utf-8,\uFEFF' +
-      [headers.join(';'), ...rows.map((e) => e.join(';'))].join('\n');
-
-    const encodedUri = encodeURI(csvContent);
+  // Exportação CSV rápida (ação secundária discreta)
+  const exportCategoriesCSV = () => {
+    const headers = ['Categoria', 'Tipo', 'Orçado', 'Gasto', 'Média 3m', 'Variação vs 3m (%)'];
+    const rows = categoriesData.map((c: any) => [
+      `"${(c.name || '').replace(/"/g, '""')}"`,
+      c.is_essential ? 'Essencial' : 'Estilo de Vida',
+      (parseFloat(c.budget_amount) || 0).toFixed(2).replace('.', ','),
+      (parseFloat(c.current_amount) || 0).toFixed(2).replace('.', ','),
+      (parseFloat(c.average_3m) || 0).toFixed(2).replace('.', ','),
+      c.difference_percent !== null && c.difference_percent !== undefined
+        ? String(c.difference_percent).replace('.', ',')
+        : '',
+    ]);
+    const csv = 'data:text/csv;charset=utf-8,\uFEFF' + [headers.join(';'), ...rows.map((r: string[]) => r.join(';'))].join('\n');
     const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `nubank_extrato_${new Date().toISOString().slice(0, 10)}.csv`);
+    link.setAttribute('href', encodeURI(csv));
+    link.setAttribute('download', `resumo_financeiro_${new Date().toISOString().slice(0, 10)}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
   };
 
   return (
-    <div className="space-y-4 sm:space-y-6">
-      {/* 1. Header com Pílula de Saldo Nubank e Ações Rápidas */}
-      <div className="bg-card border border-border rounded-2xl p-4 sm:p-5 shadow-card space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-primary/10 text-primary border border-primary/20">
-                <ShieldCheck className="w-3.5 h-3.5" />
-                Nubank C/C Conectado
-              </span>
-              <DataStatusBadge asOf={cashflowData?.meta?.as_of} isStale={cashflowData?.meta?.is_stale} />
-            </div>
-            <h1 className="text-lg sm:text-2xl font-bold text-text-primary tracking-tight">
-              Controle Financeiro
-            </h1>
-            <p className="text-xs text-text-muted">
-              Sincronizado com o modelo da sua planilha (Essencial • Estilo de Vida • Nubank)
-            </p>
-          </div>
-
+    <div className="max-w-5xl mx-auto space-y-6 pb-8">
+      {/* Faixa de Cabeçalho Calma e Direta */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => syncMutation.mutate()}
-              disabled={syncMutation.isPending}
-              className={clsx(
-                'inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl text-white transition-all shadow-subtle',
-                syncMutation.isPending
-                  ? 'bg-primary/70 cursor-not-allowed'
-                  : 'bg-primary hover:bg-primary-hover active:scale-95'
-              )}
-              title="Buscar movimentações mais recentes na Pluggy"
-            >
-              <RefreshCw className={clsx('w-3.5 h-3.5', syncMutation.isPending && 'animate-spin')} />
-              <span>{syncMutation.isPending ? 'Sincronizando...' : 'Sincronizar Nubank'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={exportToCSV}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl bg-surface-2 hover:bg-border text-text-primary border border-border transition-colors shadow-subtle"
-              title="Exportar lançamentos em formato CSV compatível com sua planilha"
-            >
-              <Download className="w-3.5 h-3.5 text-income" />
-              <span className="hidden sm:inline">Exportar CSV</span>
-            </button>
+            <h1 className="text-xl sm:text-2xl font-bold text-text-primary tracking-tight">
+              Seu Resumo Financeiro
+            </h1>
+            <DataStatusBadge asOf={overviewData?.as_of} isStale={overviewData?.has_stale_connections} />
           </div>
+          <p className="text-xs text-text-muted flex items-center gap-2">
+            <Wallet className="w-3.5 h-3.5 text-primary" />
+            <span>
+              Saldo em conta:{' '}
+              <strong className="text-text-primary tabular-nums">
+                {formatMoney(liquidBalance, hideValues)}
+              </strong>
+            </span>
+          </p>
         </div>
 
-        {/* Pílula de Saldo da Conta Casa (Nubank) no estilo do modelo HTML */}
-        <div className="pt-2 border-t border-border/60 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-surface-2/80 border border-border">
-            <span className="w-2 h-2 rounded-full bg-income inline-block animate-pulse" />
-            <span className="text-text-muted font-medium">Nubank (Conta Corrente):</span>
-            <span className="font-bold text-text-primary tabular-nums">
-              {formatMoney(
-                overviewData?.liquid_balance !== undefined ? String(overviewData.liquid_balance) : '1118.20',
-                hideValues
-              )}
-            </span>
-          </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => syncMutation.mutate()}
+            disabled={syncMutation.isPending}
+            className={clsx(
+              'inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl text-white transition-all shadow-subtle',
+              syncMutation.isPending
+                ? 'bg-primary/70 cursor-not-allowed'
+                : 'bg-primary hover:bg-primary-hover active:scale-95'
+            )}
+          >
+            <RefreshCw className={clsx('w-3.5 h-3.5', syncMutation.isPending && 'animate-spin')} />
+            <span>{syncMutation.isPending ? 'Sincronizando...' : 'Sincronizar'}</span>
+          </button>
 
-          <span className="text-[11px] text-text-muted">
-            Última sync: {cashflowData?.meta?.as_of ? formatDate(cashflowData.meta.as_of) : 'Hoje (Automático)'}
-          </span>
+          <button
+            type="button"
+            onClick={exportCategoriesCSV}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-xl bg-surface border border-border text-text-secondary hover:text-text-primary hover:bg-surface-2 transition-colors"
+            title="Exportar resumo de categorias em CSV"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">CSV</span>
+          </button>
         </div>
       </div>
 
-      {/* Alerta de Sucesso na Sincronização */}
       {syncSuccessMsg && (
-        <div className="flex items-center gap-2 p-3 bg-income-bg text-income border border-income/30 rounded-xl text-xs font-medium animate-fade-in">
-          <CheckCircle className="w-4 h-4 flex-shrink-0" />
+        <div className="flex items-center gap-2 px-3.5 py-2.5 bg-income-bg text-income border border-income/30 rounded-xl text-xs font-semibold">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{syncSuccessMsg}</span>
         </div>
       )}
 
-      {/* Insights Determinísticos */}
-      {cashflowData?.insight && (
-        <InsightBanner
-          severity="info"
-          message={cashflowData.insight}
-          actionLabel="Ver detalhes do fluxo"
-          onAction={() => navigate('/fluxo')}
-        />
-      )}
-
-      {/* 2. Cards de Resumo no Modelo Exato da Planilha (Entradas, Essencial, Estilo de Vida, Sobra) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
-        {/* Card 1: Entradas / Receitas */}
-        <div className="bg-card border border-border rounded-xl sm:rounded-2xl p-3 sm:p-4 space-y-1.5 shadow-card">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] sm:text-xs font-medium text-text-muted truncate">Receitas</span>
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-income-bg text-income font-semibold hidden sm:inline">
-              Entradas
+      {/* ================================================================= */}
+      {/* ATO 1 — PULSO DA SEMANA (GASTOS DO DIA A DIA)                     */}
+      {/* ================================================================= */}
+      <section
+        aria-label="Pulso da Semana"
+        className="bg-card border border-border rounded-2xl p-4 sm:p-6 shadow-card space-y-5"
+      >
+        {/* Topo do Ato 1: Rótulo + Toggle Dia a Dia / Tudo */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-primary-light text-primary">
+              <CalendarDays className="w-4 h-4" />
             </span>
-          </div>
-          <p className="text-base sm:text-2xl font-bold text-income tabular-nums">
-            {formatMoney(totals.income, hideValues)}
-          </p>
-          <p className="text-[10px] sm:text-xs text-text-muted truncate">Créditos e transferências</p>
-        </div>
-
-        {/* Card 2: Gastos Essenciais */}
-        <div className="bg-card border border-border rounded-xl sm:rounded-2xl p-3 sm:p-4 space-y-1.5 shadow-card">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] sm:text-xs font-medium text-text-muted truncate">Essenciais</span>
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/10 text-sky-400 font-semibold hidden sm:inline">
-              Meta: 50%
-            </span>
-          </div>
-          <p className="text-base sm:text-2xl font-bold text-sky-400 tabular-nums">
-            {formatMoney(essentialSpent, hideValues)}
-          </p>
-          <div className="w-full bg-surface-2 h-1.5 rounded-full overflow-hidden">
-            <div
-              className="bg-sky-400 h-full rounded-full transition-all duration-300"
-              style={{ width: `${Math.min(pctEssencialOfTotal, 100)}%` }}
-            />
-          </div>
-          <p className="text-[10px] sm:text-xs text-text-muted truncate">
-            {pctEssencialOfTotal}% das saídas (Meta: {formatMoney(essentialBudgeted, hideValues)})
-          </p>
-        </div>
-
-        {/* Card 3: Estilo de Vida (Não Essenciais) */}
-        <div className="bg-card border border-border rounded-xl sm:rounded-2xl p-3 sm:p-4 space-y-1.5 shadow-card">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] sm:text-xs font-medium text-text-muted truncate">Estilo de Vida</span>
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/10 text-purple-400 font-semibold hidden sm:inline">
-              Meta: 30%
-            </span>
-          </div>
-          <p className="text-base sm:text-2xl font-bold text-purple-400 tabular-nums">
-            {formatMoney(nonEssentialSpent, hideValues)}
-          </p>
-          <div className="w-full bg-surface-2 h-1.5 rounded-full overflow-hidden">
-            <div
-              className="bg-purple-400 h-full rounded-full transition-all duration-300"
-              style={{ width: `${Math.min(pctNonEssencialOfTotal, 100)}%` }}
-            />
-          </div>
-          <p className="text-[10px] sm:text-xs text-text-muted truncate">
-            {pctNonEssencialOfTotal}% das saídas (Meta: {formatMoney(nonEssentialBudgeted, hideValues)})
-          </p>
-        </div>
-
-        {/* Card 4: Sobra / Resultado do Mês */}
-        <div className="bg-card border border-border rounded-xl sm:rounded-2xl p-3 sm:p-4 space-y-1.5 shadow-card">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] sm:text-xs font-medium text-text-muted truncate">Resultado Líquido</span>
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-400 font-semibold hidden sm:inline">
-              Sobra / Reserva
-            </span>
-          </div>
-          <p
-            className={clsx(
-              'text-base sm:text-2xl font-bold tabular-nums',
-              parseFloat(totals.net) >= 0 ? 'text-income' : 'text-danger'
-            )}
-          >
-            {formatMoney(totals.net, hideValues)}
-          </p>
-          <p className="text-[10px] sm:text-xs text-text-muted truncate">
-            {parseFloat(totals.net) >= 0 ? 'Sobra líquida no período' : 'Déficit no período'}
-          </p>
-        </div>
-      </div>
-
-      {/* 3. Seção Principal: Orçamento — Orçado vs Realizado (Com Otimização Mobile Total) */}
-      <div className="bg-card border border-border rounded-2xl p-3.5 sm:p-5 shadow-card space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border">
-          <div>
-            <div className="flex items-center gap-2">
-              <Target className="w-4 h-4 text-primary" />
-              <h2 className="text-sm sm:text-base font-bold text-text-primary tracking-tight">
-                Orçamento Pessoal — Orçado vs Realizado
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-primary">
+                1. Esta Semana ({weeklyPulse?.week_label || '7 dias'})
+              </p>
+              <h2 className="text-base sm:text-lg font-bold text-text-primary leading-snug">
+                {isWeeklyLoading
+                  ? 'Lendo seus gastos da semana...'
+                  : weeklyPulse?.story_headline || 'Acompanhamento semanal do seu dia a dia.'}
               </h2>
             </div>
-            <p className="text-xs text-text-muted mt-0.5">
-              Acompanhamento de metas e gastos da conta corrente Nubank
+          </div>
+
+          <div className="flex items-center gap-2 self-start sm:self-auto">
+            {weeklyPulse?.status && <StatusPill status={weeklyPulse.status} />}
+            <div className="inline-flex p-0.5 bg-surface-2 border border-border rounded-xl text-[11px] font-semibold">
+              <button
+                type="button"
+                onClick={() => setWeeklyScope('day_to_day')}
+                className={clsx(
+                  'px-2.5 py-1 rounded-lg transition-colors',
+                  weeklyScope === 'day_to_day'
+                    ? 'bg-card text-text-primary shadow-subtle'
+                    : 'text-text-muted hover:text-text-primary'
+                )}
+              >
+                Dia a dia
+              </button>
+              <button
+                type="button"
+                onClick={() => setWeeklyScope('all')}
+                className={clsx(
+                  'px-2.5 py-1 rounded-lg transition-colors',
+                  weeklyScope === 'all'
+                    ? 'bg-card text-text-primary shadow-subtle'
+                    : 'text-text-muted hover:text-text-primary'
+                )}
+              >
+                Tudo
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Bloco Hero de 3 Números Concretos (Offload de matemática mental) */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {/* KPI 1: Livre na Semana */}
+          <div className="p-4 rounded-xl bg-surface-2/70 border border-border/70 space-y-1">
+            <span className="text-xs font-medium text-text-muted">
+              {remainingWeek >= 0 ? 'Livre até domingo' : 'Passou do teto semanal'}
+            </span>
+            <p
+              className={clsx(
+                'text-2xl sm:text-3xl font-extrabold tabular-nums tracking-tight',
+                remainingWeek < 0
+                  ? 'text-danger'
+                  : weeklyPulse?.status === 'ATTENTION'
+                  ? 'text-warning'
+                  : 'text-income'
+              )}
+            >
+              {formatMoney(Math.abs(remainingWeek), hideValues)}
+            </p>
+            <p className="text-[11px] text-text-muted">
+              {remainingWeek > 0 && daysRemaining > 0
+                ? `≈ ${formatMoney(dailySafeAllowance, hideValues)} por dia (${daysRemaining}d restantes)`
+                : daysRemaining === 0
+                ? 'Último dia da semana'
+                : 'Recomeça na próxima segunda'}
             </p>
           </div>
 
-          {/* Controles: Abas de Categoria + Alternador de Visualização (Cards vs Tabela) */}
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-            {/* Abas */}
-            <div className="grid grid-cols-3 gap-1.5 bg-surface-2 border border-border p-1 rounded-xl text-xs font-semibold w-full sm:w-auto">
-              <button
-                type="button"
-                onClick={() => setActiveBudgetTab('ALL')}
+          {/* KPI 2: Gasto nesta semana */}
+          <div className="p-4 rounded-xl bg-surface-2/40 border border-border/60 space-y-1">
+            <span className="text-xs font-medium text-text-muted">Gasto nesta semana</span>
+            <p className="text-2xl font-bold text-text-primary tabular-nums">
+              {formatMoney(spentWeek, hideValues)}
+            </p>
+            <div className="w-full h-2 bg-surface rounded-full overflow-hidden border border-border/40">
+              <div
                 className={clsx(
-                  'px-2.5 py-1.5 rounded-lg transition-colors whitespace-nowrap text-xs text-center truncate',
-                  activeBudgetTab === 'ALL'
-                    ? 'bg-card text-text-primary shadow-xs font-bold'
-                    : 'text-text-muted hover:text-text-primary'
+                  'h-full rounded-full transition-all duration-300',
+                  weeklyPulse?.status === 'OVER'
+                    ? 'bg-danger'
+                    : weeklyPulse?.status === 'ATTENTION'
+                    ? 'bg-warning'
+                    : 'bg-income'
                 )}
-              >
-                Todas ({categoriesData.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveBudgetTab('ESSENTIAL')}
-                className={clsx(
-                  'px-2.5 py-1.5 rounded-lg transition-colors whitespace-nowrap text-xs text-center truncate',
-                  activeBudgetTab === 'ESSENTIAL'
-                    ? 'bg-card text-sky-400 shadow-xs font-bold'
-                    : 'text-text-muted hover:text-text-primary'
-                )}
-              >
-                Essenciais ({essentialCategories.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveBudgetTab('NON_ESSENTIAL')}
-                className={clsx(
-                  'px-2.5 py-1.5 rounded-lg transition-colors whitespace-nowrap text-xs text-center truncate',
-                  activeBudgetTab === 'NON_ESSENTIAL'
-                    ? 'bg-card text-purple-400 shadow-xs font-bold'
-                    : 'text-text-muted hover:text-text-primary'
-                )}
-              >
-                Não Essenciais ({nonEssentialCategories.length})
-              </button>
+                style={{ width: `${Math.min(pctWeek, 100)}%` }}
+              />
             </div>
+            <p className="text-[11px] text-text-muted tabular-nums">
+              {targetWeek > 0
+                ? `${pctWeek.toFixed(0)}% do teto de ${formatMoney(targetWeek, hideValues)}`
+                : 'Sem teto definido ainda'}
+            </p>
+          </div>
 
-            {/* Alternador de visualização para celular/desktop */}
-            <div className="inline-flex items-center p-0.5 bg-surface-2 border border-border rounded-xl text-xs self-end sm:self-auto">
-              <button
-                type="button"
-                onClick={() => setViewMode('CARDS')}
-                className={clsx(
-                  'px-2 py-1 rounded-lg flex items-center gap-1 transition-colors text-[11px]',
-                  viewMode === 'CARDS'
-                    ? 'bg-primary text-white font-bold shadow-xs'
-                    : 'text-text-muted hover:text-text-primary'
-                )}
-                title="Visualização em Cards compactos (ideal para celular)"
-              >
-                <LayoutGrid className="w-3.5 h-3.5" />
-                <span>Cards</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('TABLE')}
-                className={clsx(
-                  'px-2 py-1 rounded-lg flex items-center gap-1 transition-colors text-[11px]',
-                  viewMode === 'TABLE'
-                    ? 'bg-primary text-white font-bold shadow-xs'
-                    : 'text-text-muted hover:text-text-primary'
-                )}
-                title="Visualização em Tabela detalhada"
-              >
-                <TableIcon className="w-3.5 h-3.5" />
-                <span>Tabela</span>
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Barra de Resumo Global */}
-        <div className="p-3 bg-surface-2/60 rounded-xl border border-border/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-3">
-            <span className="text-text-muted">Orçamento Total:</span>
-            <span className="font-bold text-text-primary">{formatMoney(totalBudgeted, hideValues)}</span>
-            <span className="text-text-muted">| Gasto:</span>
-            <span className="font-bold text-text-primary">{formatMoney(totalSpent, hideValues)}</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="text-text-muted">Consumo Geral:</span>
-            <span className={clsx('font-extrabold', totalPercent > 100 ? 'text-danger' : 'text-income')}>
-              {totalPercent.toFixed(1)}%
-            </span>
-            <span className="text-text-muted">
-              ({totalDiff >= 0 ? 'Sobra: +' : 'Diferença: '}
-              {formatMoney(totalDiff, hideValues)})
-            </span>
-          </div>
-        </div>
-
-        {isCategoriesLoading ? (
-          <div className="py-12 text-center text-xs text-text-muted animate-pulse">
-            Carregando categorias e orçamentos...
-          </div>
-        ) : displayedCategories.length === 0 ? (
-          <div className="py-10 px-4 flex flex-col items-center justify-center text-center space-y-3 bg-surface-2/30 rounded-xl border border-dashed border-border">
-            <div className="w-10 h-10 rounded-full bg-primary/10 text-primary flex items-center justify-center">
-              <Sparkles className="w-5 h-5" />
-            </div>
-            <div className="space-y-1">
-              <h3 className="text-sm font-bold text-text-primary">Nenhuma categoria encontrada</h3>
-              <p className="text-xs text-text-muted max-w-sm">
-                Inicialize com as categorias padrão de orçamento brasileiro ou acesse a página de categorias.
-              </p>
-            </div>
-            <div className="flex flex-col sm:flex-row items-center gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => seedCategoriesMutation.mutate()}
-                disabled={seedCategoriesMutation.isPending}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-primary text-white text-xs font-semibold rounded-xl hover:bg-primary-hover shadow-subtle disabled:opacity-50 transition-colors"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>{seedCategoriesMutation.isPending ? 'Criando categorias...' : 'Criar categorias padrão'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('/categorias')}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-surface border border-border text-text-primary text-xs font-semibold rounded-xl hover:bg-surface-2 transition-colors"
-              >
-                <span>Gerenciar categorias</span>
-              </button>
-            </div>
-          </div>
-        ) : viewMode === 'CARDS' ? (
-          /* MODO CARDS MOBILE (Zero scroll horizontal, 100% legível no celular) */
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3">
-            {displayedCategories.map((c: any) => {
-              const budgetNum = parseFloat(c.budget_amount) || 0;
-              const spentNum = parseFloat(c.current_amount) || 0;
-              const diffNum = parseFloat(c.difference) || 0;
-              const pctRealizado = budgetNum > 0 ? (spentNum / budgetNum) * 100 : 0;
-              const isOver = pctRealizado > 100;
-              const isClose = pctRealizado >= 80 && !isOver;
-
-              return (
-                <div
-                  key={c.id}
-                  className="p-3 sm:p-4 rounded-xl bg-surface-2/50 border border-border/70 hover:border-border transition-colors space-y-2.5 shadow-subtle"
+          {/* KPI 3: Ritmo vs últimas 3 semanas */}
+          <div className="p-4 rounded-xl bg-surface-2/40 border border-border/60 space-y-1">
+            <span className="text-xs font-medium text-text-muted">Média das 3 sem. anteriores</span>
+            <p className="text-2xl font-bold text-text-primary tabular-nums">
+              {formatMoney(weeklyPulse?.avg_previous_weeks || 0, hideValues)}
+            </p>
+            <p className="text-[11px] text-text-muted">
+              {weeklyPulse?.variation_vs_prev_weeks_pct !== null &&
+              weeklyPulse?.variation_vs_prev_weeks_pct !== undefined ? (
+                <span
+                  className={clsx(
+                    'font-semibold',
+                    weeklyPulse.variation_vs_prev_weeks_pct > 10
+                      ? 'text-danger'
+                      : weeklyPulse.variation_vs_prev_weeks_pct < -10
+                      ? 'text-income'
+                      : 'text-text-secondary'
+                  )}
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-xs sm:text-sm text-text-primary">
-                      {c.name}
-                    </span>
-                    <span
-                      className={clsx(
-                        'text-[10px] font-semibold px-2 py-0.5 rounded-full border',
-                        c.is_essential
-                          ? 'bg-sky-500/10 text-sky-400 border-sky-500/30'
-                          : 'bg-purple-500/10 text-purple-400 border-purple-500/30'
-                      )}
-                    >
-                      {c.is_essential ? 'Essencial' : 'Não Essencial'}
-                    </span>
-                  </div>
-
-                  {/* Valores em destaque */}
-                  <div className="flex items-baseline justify-between tabular-nums">
-                    <div>
-                      <span className="text-sm sm:text-base font-extrabold text-text-primary">
-                        {formatMoney(spentNum, hideValues)}
-                      </span>
-                      <span className="text-xs text-text-muted ml-1 font-normal">
-                        / {formatMoney(budgetNum, hideValues)}
-                      </span>
-                    </div>
-
-                    <span
-                      className={clsx(
-                        'text-xs font-bold px-2 py-0.5 rounded-md',
-                        diffNum < 0
-                          ? 'bg-danger-bg text-danger'
-                          : 'bg-income-bg text-income'
-                      )}
-                    >
-                      {diffNum > 0 ? '+' : ''}
-                      {formatMoney(diffNum, hideValues)}
-                    </span>
-                  </div>
-
-                  {/* Barra de Progresso Visual de Consumo */}
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-text-muted">
-                        {c.included_items || 'Despesas vinculadas'}
-                      </span>
-                      <span
-                        className={clsx(
-                          'font-bold',
-                          isOver ? 'text-danger' : isClose ? 'text-warning' : 'text-text-secondary'
-                        )}
-                      >
-                        {pctRealizado.toFixed(0)}% consumido
-                      </span>
-                    </div>
-                    <div className="w-full bg-surface h-2 rounded-full overflow-hidden border border-border/40">
-                      <div
-                        className={clsx(
-                          'h-full rounded-full transition-all duration-300',
-                          isOver
-                            ? 'bg-danger'
-                            : isClose
-                            ? 'bg-warning'
-                            : c.is_essential
-                            ? 'bg-sky-400'
-                            : 'bg-purple-400'
-                        )}
-                        style={{ width: `${Math.min(pctRealizado, 100)}%` }}
-                      />
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
+                  {weeklyPulse.variation_vs_prev_weeks_pct > 0 ? '+' : ''}
+                  {weeklyPulse.variation_vs_prev_weeks_pct.toFixed(0)}% em relação às 3 anteriores
+                </span>
+              ) : (
+                'Referência construída automaticamente'
+              )}
+            </p>
           </div>
-        ) : (
-          /* MODO TABELA COMPLETA (Visualização desktop/tablet da planilha) */
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left">
-              <thead>
-                <tr className="border-b border-border text-text-muted font-semibold bg-surface-2/30">
-                  <th className="py-2.5 px-3">Categoria</th>
-                  <th className="py-2.5 px-3">Itens Incluídos</th>
-                  <th className="py-2.5 px-3 text-right">Valor Orçado Total</th>
-                  <th className="py-2.5 px-3 text-right">Gasto Real</th>
-                  <th className="py-2.5 px-3 text-right">Diferença</th>
-                  <th className="py-2.5 px-3 text-right">% Orçamento</th>
-                  <th className="py-2.5 px-3 w-36">% Realizado</th>
-                  <th className="py-2.5 px-3 text-center">Tipo de Despesa</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border/50">
-                {displayedCategories.map((c: any) => {
-                  const budgetNum = parseFloat(c.budget_amount) || 0;
-                  const spentNum = parseFloat(c.current_amount) || 0;
-                  const diffNum = parseFloat(c.difference) || 0;
-                  const pctOrcamento = totalBudgeted > 0 ? (budgetNum / totalBudgeted) * 100 : 0;
-                  const pctRealizado = budgetNum > 0 ? (spentNum / budgetNum) * 100 : 0;
-                  const isOver = pctRealizado > 100;
-                  const isClose = pctRealizado >= 80 && !isOver;
+        </div>
 
-                  return (
-                    <tr key={c.id} className="hover:bg-surface-2/40 transition-colors tabular-nums">
-                      <td className="py-2.5 px-3 font-semibold text-text-primary whitespace-nowrap">
-                        <span>{c.name}</span>
-                      </td>
-                      <td className="py-2.5 px-3 text-text-muted max-w-[220px] truncate" title={c.included_items}>
-                        {c.included_items || '-'}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-medium text-text-primary">
-                        {formatMoney(budgetNum, hideValues)}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-bold text-text-primary">
-                        {formatMoney(spentNum, hideValues)}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-semibold">
-                        <span
-                          className={clsx(
-                            'inline-block px-1.5 py-0.5 rounded text-[11px]',
-                            diffNum < 0
-                              ? 'bg-danger-bg text-danger font-bold'
-                              : 'bg-income-bg text-income font-medium'
-                          )}
-                        >
-                          {diffNum > 0 ? '+' : ''}
-                          {formatMoney(diffNum, hideValues)}
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-3 text-right text-text-muted font-medium">
-                        {pctOrcamento > 0 ? `${pctOrcamento.toFixed(0)}%` : '0%'}
-                      </td>
-                      <td className="py-2.5 px-3">
-                        <div className="space-y-1">
-                          <div className="flex items-center justify-between text-[10px]">
-                            <span className={clsx('font-bold', isOver ? 'text-danger' : isClose ? 'text-warning' : 'text-text-muted')}>
-                              {pctRealizado.toFixed(0)}%
-                            </span>
-                            {isOver && <AlertTriangle className="w-3 h-3 text-danger" />}
-                          </div>
-                          <div className="w-full h-1.5 bg-surface-2 rounded-full overflow-hidden border border-border/40">
-                            <div
-                              className={clsx(
-                                'h-full rounded-full transition-all duration-300',
-                                isOver ? 'bg-danger' : isClose ? 'bg-warning' : 'bg-primary'
-                              )}
-                              style={{ width: `${Math.min(pctRealizado, 100)}%` }}
-                            />
-                          </div>
-                        </div>
-                      </td>
-                      <td className="py-2.5 px-3 text-center">
-                        {c.is_essential ? (
-                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-sky-500/10 text-sky-400 border border-sky-500/30">
-                            Essencial
-                          </span>
-                        ) : (
-                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-purple-500/10 text-purple-400 border border-purple-500/30">
-                            Não Essencial
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-              <tfoot>
-                <tr className="border-t-2 border-border font-bold text-text-primary tabular-nums bg-surface-2/40">
-                  <td className="py-3 px-3">💰 TOTAL GERAL</td>
-                  <td className="py-3 px-3 text-text-muted font-normal text-[11px]">Consolidado</td>
-                  <td className="py-3 px-3 text-right">{formatMoney(totalBudgeted, hideValues)}</td>
-                  <td className="py-3 px-3 text-right">{formatMoney(totalSpent, hideValues)}</td>
-                  <td className="py-3 px-3 text-right">
-                    <span className={clsx(totalDiff < 0 ? 'text-danger font-bold' : 'text-income')}>
-                      {totalDiff > 0 ? '+' : ''}
-                      {formatMoney(totalDiff, hideValues)}
-                    </span>
-                  </td>
-                  <td className="py-3 px-3 text-right text-text-muted font-medium">100%</td>
-                  <td className="py-3 px-3 text-right font-bold text-primary">
-                    {totalPercent.toFixed(1)}%
-                  </td>
-                  <td className="py-3 px-3 text-center text-text-muted text-[11px] font-normal">
-                    Orçamento
-                  </td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
-        )}
-      </div>
-
-      {/* 4. Gráfico de Fluxo de Caixa Diário (G-01) */}
-      <ChartCard
-        title="Fluxo de Caixa da Conta Corrente (G-01)"
-        subtitle="Evolução diária de depósitos, despesas e saldo líquido acumulado"
-        summaryValue={formatMoney(totals.net, hideValues)}
-        isLoading={isCashflowLoading}
-        action={
-          <button
-            type="button"
-            onClick={() => navigate('/fluxo')}
-            className="text-xs text-primary font-semibold hover:underline flex items-center gap-1"
-          >
-            <span>Ver fluxo completo</span>
-            <ArrowRight className="w-3 h-3" />
-          </button>
-        }
-      >
-        {points.length === 0 ? (
-          <div className="h-[260px] flex flex-col items-center justify-center text-xs text-text-muted">
-            <span>Nenhuma movimentação registrada no período.</span>
-            <span className="text-[11px] mt-1">Clique em "Sincronizar Nubank" para atualizar.</span>
-          </div>
-        ) : (
-          <FlowChart points={points} height="260px" />
-        )}
-      </ChartCard>
-
-      {/* 5. Compras & Movimentações Nubank (Com Visualização Otimizada para Celular) */}
-      <div className="bg-card border border-border rounded-2xl p-3.5 sm:p-5 shadow-card space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border">
-          <div className="flex items-center gap-2">
-            <FileSpreadsheet className="w-4 h-4 text-primary" />
-            <div>
-              <h2 className="text-sm sm:text-base font-bold text-text-primary tracking-tight">
-                Compras & Movimentações Nubank
-              </h2>
-              <p className="text-xs text-text-muted">
-                Lançamentos sincronizados da conta corrente com auto-categorização
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 self-start sm:self-auto w-full sm:w-auto">
-            <div className="relative flex-1 sm:w-48">
-              <Search className="w-3.5 h-3.5 text-text-muted absolute left-2.5 top-2.5" />
-              <input
-                type="text"
-                value={searchTx}
-                onChange={(e) => setSearchTx(e.target.value)}
-                placeholder="Buscar compra..."
-                className="w-full pl-8 pr-2.5 py-1.5 text-xs bg-surface-2 border border-border rounded-xl text-text-primary placeholder:text-text-muted focus:outline-hidden focus:border-primary"
+        {/* Gráficos Visuais da Semana (Lado a Lado, Zero Ruído) */}
+        {weeklyPulse?.daily_breakdown && weeklyPulse.daily_breakdown.length > 0 && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+            <div className="p-3.5 rounded-xl bg-surface-2/30 border border-border/60">
+              <div className="flex items-center justify-between mb-1">
+                <span className="text-xs font-bold text-text-primary">Dia a dia (Seg–Dom)</span>
+                <span className="text-[11px] text-text-muted">Hoje em destaque</span>
+              </div>
+              <WeeklyDailyBars
+                days={weeklyPulse.daily_breakdown}
+                dailyAllowance={targetWeek > 0 ? targetWeek / 7 : undefined}
+                height="165px"
               />
             </div>
 
+            <div className="p-3.5 rounded-xl bg-surface-2/30 border border-border/60">
+              <div className="flex items-center justify-between mb-1">
+                <span className="text-xs font-bold text-text-primary">Últimas 4 semanas</span>
+                <span className="text-[11px] text-text-muted">Linha tracejada = teto</span>
+              </div>
+              <WeeklyFourWeekTrend
+                weeks={weeklyPulse.recent_weeks || []}
+                weeklyTarget={targetWeek}
+                status={weeklyPulse.status}
+                height="165px"
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Onde foi o dinheiro na semana (Top 3 pílulas + Detalhes sob demanda) */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-border/60">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-semibold text-text-muted">Principais da semana:</span>
+            {weeklyPulse?.top_categories && weeklyPulse.top_categories.length > 0 ? (
+              weeklyPulse.top_categories.slice(0, 3).map((cat: any) => (
+                <span
+                  key={cat.name}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-2 border border-border text-xs font-medium text-text-primary tabular-nums"
+                >
+                  <span>{cat.name}</span>
+                  <strong className="text-primary">
+                    {formatCompactMoney(cat.amount, hideValues)}
+                  </strong>
+                </span>
+              ))
+            ) : (
+              <span className="text-xs text-text-muted">Nenhum gasto registrado nesta semana.</span>
+            )}
+          </div>
+
+          {weeklyPulse?.top_transactions && weeklyPulse.top_transactions.length > 0 && (
             <button
               type="button"
-              onClick={() => navigate('/transacoes')}
-              className="text-xs text-primary font-semibold hover:underline flex items-center gap-1 shrink-0"
+              onClick={() => setShowWeeklyTx((prev) => !prev)}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline self-start sm:self-auto shrink-0"
             >
-              <span>Ver extrato</span>
-              <ArrowRight className="w-3.5 h-3.5" />
+              <span>{showWeeklyTx ? 'Ocultar gastos da semana' : 'Ver 5 maiores da semana'}</span>
+              {showWeeklyTx ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
+          )}
+        </div>
+
+        {/* Progressive Disclosure: 5 maiores gastos da semana */}
+        {showWeeklyTx && weeklyPulse?.top_transactions && (
+          <div className="divide-y divide-border/50 rounded-xl bg-surface-2/40 border border-border/60 px-3.5">
+            {weeklyPulse.top_transactions.map((tx: any) => (
+              <div key={tx.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
+                <div className="min-w-0">
+                  <p className="font-semibold text-text-primary truncate">{tx.description}</p>
+                  <p className="text-[11px] text-text-muted">
+                    {formatDate(tx.date)} · {tx.category_name}
+                  </p>
+                </div>
+                <span className="font-bold text-text-primary tabular-nums shrink-0">
+                  - {formatMoney(tx.amount, hideValues)}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* ================================================================= */}
+      {/* ATO 2 — O MÊS VS MÉDIA DOS ÚLTIMOS 3 MESES                        */}
+      {/* ================================================================= */}
+      <section
+        aria-label="Visão Mensal e Comparação com os Últimos 3 Meses"
+        className="bg-card border border-border rounded-2xl p-4 sm:p-6 shadow-card space-y-5"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-surface-2 text-text-primary border border-border">
+              <BarChart3 className="w-4 h-4 text-primary" />
+            </span>
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-text-muted">
+                2. Visão do Mês vs. Últimos 3 Meses
+              </p>
+              <h2 className="text-base sm:text-lg font-bold text-text-primary leading-snug">
+                {monthlyHeadline}
+              </h2>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => navigate('/fluxo')}
+            className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline self-start sm:self-auto shrink-0"
+          >
+            <span>Fluxo detalhado</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        {/* 3 KPIs do Mês (Regra dos 3 blocos) */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {/* Gasto do Mês + Badge vs Média 3m */}
+          <div className="p-4 rounded-xl bg-surface-2/40 border border-border/60 space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-text-muted">Saídas do mês</span>
+              {diffVs3mPct !== null && (
+                <span
+                  className={clsx(
+                    'text-[10px] font-bold px-2 py-0.5 rounded-full',
+                    diffVs3mPct > 10
+                      ? 'bg-danger-bg text-danger'
+                      : diffVs3mPct < -8
+                      ? 'bg-income-bg text-income'
+                      : 'bg-surface text-text-secondary border border-border'
+                  )}
+                >
+                  {diffVs3mPct > 0 ? '+' : ''}
+                  {diffVs3mPct.toFixed(0)}% vs 3m
+                </span>
+              )}
+            </div>
+            <p className="text-2xl font-bold text-text-primary tabular-nums">
+              {formatMoney(monthlyExpenses, hideValues)}
+            </p>
+            <p className="text-[11px] text-text-muted tabular-nums">
+              Média 3 meses: {formatMoney(avg3mExpenses, hideValues)}
+            </p>
+          </div>
+
+          {/* Ritmo do Orçamento vs Tempo Decorrido */}
+          <div className="p-4 rounded-xl bg-surface-2/40 border border-border/60 space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-text-muted">Ritmo do orçamento</span>
+              <span className="text-[11px] font-bold text-text-secondary tabular-nums">
+                {monthElapsedPct.toFixed(0)}% do mês
+              </span>
+            </div>
+            <p className="text-2xl font-bold text-text-primary tabular-nums">
+              {totalBudget > 0 ? `${budgetUsedPct.toFixed(0)}%` : '—'}
+            </p>
+            {/* Barra com marcador vertical de "Hoje no mês" */}
+            <div className="relative w-full h-2.5 bg-surface rounded-full overflow-visible border border-border/50">
+              <div
+                className={clsx(
+                  'h-full rounded-full transition-all duration-300',
+                  budgetUsedPct > 100
+                    ? 'bg-danger'
+                    : budgetUsedPct > monthElapsedPct + 12
+                    ? 'bg-warning'
+                    : 'bg-primary'
+                )}
+                style={{ width: `${Math.min(budgetUsedPct, 100)}%` }}
+              />
+              <div
+                className="absolute -top-1 -bottom-1 w-0.5 bg-text-primary rounded-full"
+                style={{ left: `${Math.min(Math.max(monthElapsedPct, 2), 98)}%` }}
+                title={`Dia atual: ${monthElapsedPct.toFixed(0)}% do mês`}
+              />
+            </div>
+            <p className="text-[11px] text-text-muted tabular-nums">
+              Meta: {formatMoney(totalBudget, hideValues)} (traço = hoje)
+            </p>
+          </div>
+
+          {/* Resultado Líquido do Mês */}
+          <div className="p-4 rounded-xl bg-surface-2/40 border border-border/60 space-y-1">
+            <span className="text-xs font-medium text-text-muted">Sobra do mês</span>
+            <p
+              className={clsx(
+                'text-2xl font-bold tabular-nums',
+                monthlyNet >= 0 ? 'text-income' : 'text-danger'
+              )}
+            >
+              {monthlyNet >= 0 ? '+' : ''}
+              {formatMoney(monthlyNet, hideValues)}
+            </p>
+            <p className="text-[11px] text-text-muted tabular-nums">
+              Entradas: {formatMoney(monthlyIncome, hideValues)}
+            </p>
+          </div>
+        </div>
+
+        {/* Gráfico Comparativo: Últimos 3 Meses + Mês Atual */}
+        <div className="p-3.5 rounded-xl bg-surface-2/30 border border-border/60">
+          <div className="flex items-center justify-between mb-1">
+            <span className="text-xs font-bold text-text-primary">
+              Evolução de gastos: últimos 3 meses vs. mês atual
+            </span>
+            <span className="text-[11px] text-text-muted">Linha tracejada = média 3m</span>
+          </div>
+          {isMonthlyHistoryLoading ? (
+            <div className="h-[200px] flex items-center justify-center text-xs text-text-muted animate-pulse">
+              Carregando comparativo de 3 meses...
+            </div>
+          ) : monthlyHistory.length === 0 ? (
+            <div className="h-[180px] flex items-center justify-center text-xs text-text-muted">
+              Histórico mensal ainda sem dados suficientes.
+            </div>
+          ) : (
+            <MonthlyThreeMonthComparison
+              items={monthlyHistory}
+              threeMonthAvg={avg3mExpenses}
+              height="200px"
+            />
+          )}
+        </div>
+      </section>
+
+      {/* ================================================================= */}
+      {/* ATO 3 — DIVISÃO POR CATEGORIAS (MANTIDA, VISUAL E SOB DEMANDA)    */}
+      {/* ================================================================= */}
+      <section
+        aria-label="Divisão por Categorias"
+        className="bg-card border border-border rounded-2xl p-4 sm:p-6 shadow-card space-y-4"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-surface-2 text-primary border border-border">
+              <Layers className="w-4 h-4" />
+            </span>
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-text-muted">
+                3. Onde Foi o Dinheiro no Mês
+              </p>
+              <h2 className="text-base sm:text-lg font-bold text-text-primary leading-snug">
+                Divisão por categorias (vs. meta e média de 3 meses)
+              </h2>
+            </div>
+          </div>
+
+          {/* Filtro simples de 3 abas */}
+          <div className="grid grid-cols-3 gap-1 bg-surface-2 border border-border p-1 rounded-xl text-xs font-semibold w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={() => setActiveCategoryTab('ALL')}
+              className={clsx(
+                'px-2.5 py-1 rounded-lg transition-colors text-center',
+                activeCategoryTab === 'ALL'
+                  ? 'bg-card text-text-primary shadow-subtle'
+                  : 'text-text-muted hover:text-text-primary'
+              )}
+            >
+              Todas ({categoriesData.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveCategoryTab('ESSENTIAL')}
+              className={clsx(
+                'px-2.5 py-1 rounded-lg transition-colors text-center',
+                activeCategoryTab === 'ESSENTIAL'
+                  ? 'bg-card text-sky-500 shadow-subtle'
+                  : 'text-text-muted hover:text-text-primary'
+              )}
+            >
+              Essenciais
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveCategoryTab('NON_ESSENTIAL')}
+              className={clsx(
+                'px-2.5 py-1 rounded-lg transition-colors text-center',
+                activeCategoryTab === 'NON_ESSENTIAL'
+                  ? 'bg-card text-purple-500 shadow-subtle'
+                  : 'text-text-muted hover:text-text-primary'
+              )}
+            >
+              Estilo
             </button>
           </div>
         </div>
 
-        {isTxLoading ? (
-          <div className="py-12 text-center text-xs text-text-muted animate-pulse">
-            Carregando movimentações do Nubank...
+        {/* Barra Única de Equilíbrio Macro (Essenciais vs Estilo de Vida) */}
+        {totalCatSpent > 0 && (
+          <div className="space-y-1.5 p-3 rounded-xl bg-surface-2/40 border border-border/60">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-sky-500 tabular-nums">
+                Essenciais: {pctEssential}% ({formatMoney(essentialSpent, hideValues)})
+              </span>
+              <span className="font-semibold text-purple-500 tabular-nums">
+                Estilo de Vida: {pctNonEssential}% ({formatMoney(nonEssentialSpent, hideValues)})
+              </span>
+            </div>
+            <div className="w-full h-2.5 rounded-full overflow-hidden flex bg-surface">
+              <div className="bg-sky-500 h-full transition-all duration-300" style={{ width: `${pctEssential}%` }} />
+              <div className="bg-purple-500 h-full transition-all duration-300" style={{ width: `${pctNonEssential}%` }} />
+            </div>
           </div>
-        ) : filteredTransactions.length === 0 ? (
-          <div className="py-12 text-center text-xs text-text-muted">
-            Nenhuma movimentação encontrada com o filtro atual.
+        )}
+
+        {/* Lista Visual de Categorias (Top 5 inicialmente, resto sob demanda) */}
+        {isCategoriesLoading ? (
+          <div className="py-10 text-center text-xs text-text-muted animate-pulse">
+            Carregando categorias...
+          </div>
+        ) : filteredCategories.length === 0 ? (
+          <div className="py-8 px-4 flex flex-col items-center text-center space-y-3 bg-surface-2/30 rounded-xl border border-dashed border-border">
+            <Sparkles className="w-5 h-5 text-primary" />
+            <p className="text-xs text-text-muted max-w-sm">
+              Nenhuma categoria configurada ainda. Crie as categorias padrão em 1 clique.
+            </p>
+            <button
+              type="button"
+              onClick={() => seedCategoriesMutation.mutate()}
+              disabled={seedCategoriesMutation.isPending}
+              className="px-3.5 py-2 bg-primary text-white text-xs font-semibold rounded-xl hover:bg-primary-hover"
+            >
+              {seedCategoriesMutation.isPending ? 'Criando...' : 'Criar categorias padrão'}
+            </button>
           </div>
         ) : (
-          <div>
-            {/* Visualização Mobile: Feed de Cartões Limpos (Sem necessidade de scroll horizontal) */}
-            <div className="divide-y divide-border/60 block sm:hidden">
-              {filteredTransactions.slice(0, 15).map((tx: any) => {
-                const isIncome = tx.type === 'INCOME';
-                const amtNum = Math.abs(parseFloat(tx.amount) || 0);
-                const cat = tx.category_id ? categoryMap.get(tx.category_id) : null;
-                const catName = cat ? cat.name : '❓ Outros';
+          <div className="space-y-2.5">
+            {visibleCategories.map((c: any) => {
+              const budgetNum = parseFloat(c.budget_amount) || 0;
+              const spentNum = parseFloat(c.current_amount) || 0;
+              const avg3m = parseFloat(c.average_3m) || 0;
+              const pctBudget = budgetNum > 0 ? (spentNum / budgetNum) * 100 : 0;
+              const isOver = budgetNum > 0 && pctBudget > 100;
+              const isClose = budgetNum > 0 && pctBudget >= 80 && !isOver;
+              const diffPct = c.difference_percent;
 
-                return (
-                  <div key={tx.id} className="py-3 flex items-start justify-between gap-2.5">
-                    <div className="flex items-start gap-2.5 min-w-0">
-                      <div
-                        className={clsx(
-                          'w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 text-xs mt-0.5',
-                          isIncome ? 'bg-income-bg text-income' : 'bg-expense-bg text-expense'
-                        )}
-                      >
-                        {isIncome ? <ArrowDownLeft className="w-4 h-4" /> : <ArrowUpRight className="w-4 h-4" />}
-                      </div>
-                      <div className="min-w-0">
-                        <span className="font-semibold text-xs text-text-primary block truncate" title={tx.description}>
-                          {tx.description}
+              return (
+                <div
+                  key={c.id}
+                  className="p-3.5 rounded-xl bg-surface-2/40 border border-border/60 space-y-2"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="font-bold text-sm text-text-primary truncate">{c.name}</span>
+                      {diffPct !== null && diffPct !== undefined && avg3m > 0 && (
+                        <span
+                          className={clsx(
+                            'text-[10px] font-semibold px-2 py-0.5 rounded-full tabular-nums',
+                            diffPct > 15
+                              ? 'bg-danger-bg text-danger'
+                              : diffPct < -15
+                              ? 'bg-income-bg text-income'
+                              : 'bg-surface text-text-muted border border-border/60'
+                          )}
+                        >
+                          {diffPct > 0 ? '+' : ''}
+                          {diffPct.toFixed(0)}% vs 3m
                         </span>
-                        <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px]">
-                          <span className="text-text-muted">{formatDate(tx.date)}</span>
-                          <span className="text-text-muted">•</span>
-                          <CategorySelector
-                            transactionId={tx.id}
-                            currentCategoryId={tx.category_id}
-                            currentCategoryName={cat?.name}
-                            transactionDescription={tx.description}
-                          />
-                          <span className="text-text-muted hidden sm:inline">•</span>
-                          <span className="text-text-muted hidden sm:inline">{getPaymentMethod(tx)}</span>
-                        </div>
-                      </div>
+                      )}
                     </div>
 
-                    <div className="text-right shrink-0">
+                    <div className="text-right tabular-nums text-xs">
+                      <span className="font-extrabold text-sm text-text-primary">
+                        {formatMoney(spentNum, hideValues)}
+                      </span>
+                      {budgetNum > 0 && (
+                        <span className="text-text-muted ml-1">
+                          / {formatMoney(budgetNum, hideValues)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Barra de progresso limpa */}
+                  <div className="w-full h-2 bg-surface rounded-full overflow-hidden border border-border/40">
+                    <div
+                      className={clsx(
+                        'h-full rounded-full transition-all duration-300',
+                        isOver
+                          ? 'bg-danger'
+                          : isClose
+                          ? 'bg-warning'
+                          : c.is_essential
+                          ? 'bg-sky-500'
+                          : 'bg-purple-500'
+                      )}
+                      style={{
+                        width: `${
+                          budgetNum > 0
+                            ? Math.min(pctBudget, 100)
+                            : totalCatSpent > 0
+                            ? Math.min((spentNum / totalCatSpent) * 100, 100)
+                            : 0
+                        }%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+
+            {/* Botão de Divulgação Progressiva para ver todas as categorias */}
+            <div className="flex items-center justify-between pt-1">
+              {filteredCategories.length > 5 ? (
+                <button
+                  type="button"
+                  onClick={() => setShowAllCategories((prev) => !prev)}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                >
+                  <span>
+                    {showAllCategories
+                      ? 'Mostrar apenas as 5 maiores'
+                      : `Ver todas as ${filteredCategories.length} categorias`}
+                  </span>
+                  {showAllCategories ? (
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              ) : (
+                <span />
+              )}
+
+              <button
+                type="button"
+                onClick={() => navigate('/categorias')}
+                className="inline-flex items-center gap-1 text-xs font-medium text-text-secondary hover:text-primary"
+              >
+                <span>Ajustar metas e regras</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* ================================================================= */}
+      {/* CAMADA SOB DEMANDA — ÚLTIMOS LANÇAMENTOS (COLAPSADA POR PADRÃO)   */}
+      {/* ================================================================= */}
+      <section className="bg-card border border-border rounded-2xl p-4 shadow-subtle">
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setShowRecentTx((prev) => !prev)}
+            className="flex items-center gap-2 text-xs font-bold text-text-primary hover:text-primary transition-colors"
+          >
+            {showRecentTx ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+            <span>{showRecentTx ? 'Ocultar lançamentos recentes' : 'Revisar últimos lançamentos (opcional)'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate('/transacoes')}
+            className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+          >
+            <span>Abrir extrato completo</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        {showRecentTx && (
+          <div className="mt-4 pt-3 border-t border-border/60">
+            {isTxLoading ? (
+              <div className="py-6 text-center text-xs text-text-muted animate-pulse">
+                Carregando últimos lançamentos...
+              </div>
+            ) : txData.length === 0 ? (
+              <p className="py-6 text-center text-xs text-text-muted">Nenhum lançamento recente.</p>
+            ) : (
+              <div className="divide-y divide-border/50">
+                {txData.slice(0, 10).map((tx: any) => {
+                  const isIncome = tx.type === 'INCOME';
+                  const amtNum = Math.abs(parseFloat(tx.amount) || 0);
+                  const cat = tx.category_id ? categoryMap.get(tx.category_id) : null;
+                  return (
+                    <div key={tx.id} className="py-2.5 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div
+                          className={clsx(
+                            'w-7 h-7 rounded-full flex items-center justify-center shrink-0',
+                            isIncome ? 'bg-income-bg text-income' : 'bg-surface-2 text-text-secondary'
+                          )}
+                        >
+                          {isIncome ? (
+                            <ArrowDownLeft className="w-3.5 h-3.5" />
+                          ) : (
+                            <ArrowUpRight className="w-3.5 h-3.5" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-text-primary truncate">{tx.description}</p>
+                          <div className="flex items-center gap-1.5 mt-0.5 text-[10px] text-text-muted">
+                            <span>{formatDate(tx.date)}</span>
+                            <span>•</span>
+                            <CategorySelector
+                              transactionId={tx.id}
+                              currentCategoryId={tx.category_id}
+                              currentCategoryName={cat?.name}
+                              transactionDescription={tx.description}
+                            />
+                          </div>
+                        </div>
+                      </div>
                       <span
                         className={clsx(
-                          'font-bold text-xs tabular-nums block',
+                          'text-xs font-bold tabular-nums shrink-0',
                           isIncome ? 'text-income' : 'text-text-primary'
                         )}
                       >
                         {isIncome ? '+' : '-'} {formatMoney(amtNum, hideValues)}
                       </span>
                     </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Visualização Desktop: Tabela Estruturada da Planilha */}
-            <div className="overflow-x-auto hidden sm:block">
-              <table className="w-full text-xs text-left">
-                <thead>
-                  <tr className="border-b border-border text-text-muted font-semibold bg-surface-2/30">
-                    <th className="py-2.5 px-3">Data</th>
-                    <th className="py-2.5 px-3">Descrição da Compra</th>
-                    <th className="py-2.5 px-3">Categoria</th>
-                    <th className="py-2.5 px-3 text-right">Valor</th>
-                    <th className="py-2.5 px-3 text-right">Forma de Pagamento</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border/50">
-                  {filteredTransactions.slice(0, 15).map((tx: any) => {
-                    const isIncome = tx.type === 'INCOME';
-                    const amtNum = Math.abs(parseFloat(tx.amount) || 0);
-                    const cat = tx.category_id ? categoryMap.get(tx.category_id) : null;
-                    const catName = cat ? cat.name : '❓ Outros';
-
-                    return (
-                      <tr key={tx.id} className="hover:bg-surface-2/40 transition-colors tabular-nums">
-                        <td className="py-2.5 px-3 text-text-muted whitespace-nowrap">
-                          {formatDate(tx.date)}
-                        </td>
-                        <td className="py-2.5 px-3 font-medium text-text-primary max-w-[280px] truncate" title={tx.description}>
-                          <div className="flex items-center gap-2">
-                            <div
-                              className={clsx(
-                                'w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0 text-[10px]',
-                                isIncome ? 'bg-income-bg text-income' : 'bg-expense-bg text-expense'
-                              )}
-                            >
-                              {isIncome ? <ArrowDownLeft className="w-3 h-3" /> : <ArrowUpRight className="w-3 h-3" />}
-                            </div>
-                            <span className="truncate">{tx.description}</span>
-                          </div>
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <CategorySelector
-                            transactionId={tx.id}
-                            currentCategoryId={tx.category_id}
-                            currentCategoryName={cat?.name}
-                            transactionDescription={tx.description}
-                          />
-                        </td>
-                        <td className="py-2.5 px-3 text-right font-bold">
-                          <span className={clsx(isIncome ? 'text-income' : 'text-text-primary')}>
-                            {isIncome ? '+' : '-'} {formatMoney(amtNum, hideValues)}
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-3 text-right text-text-muted">
-                          <span className="inline-block px-2 py-0.5 rounded text-[11px] bg-surface-2/60">
-                            {getPaymentMethod(tx)}
-                          </span>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
-
-        <div className="pt-2 flex justify-between items-center text-[11px] text-text-muted border-t border-border">
-          <span>Exibindo as 15 movimentações mais recentes da conta corrente</span>
-          <button
-            type="button"
-            onClick={() => navigate('/transacoes')}
-            className="text-primary font-semibold hover:underline"
-          >
-            Gerenciar Extrato Completo &rarr;
-          </button>
-        </div>
-      </div>
+      </section>
     </div>
   );
 }

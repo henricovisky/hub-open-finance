@@ -1,3 +1,4 @@
+import secrets
 import uuid
 from typing import Optional
 from fastapi import Depends, HTTPException, Request, status
@@ -5,6 +6,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import jwt
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from app.core.config import settings
 from app.core.database import get_db_session
 from app.core.security import decode_access_token
 from app.models.base import UserRole
@@ -83,3 +85,27 @@ async def require_admin(current_user: User = Depends(get_current_user)) -> User:
             detail="Acesso restrito ao perfil Administrador.",
         )
     return current_user
+
+
+async def require_user_or_hermes_token(
+    request: Request,
+    auth: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
+    db: AsyncSession = Depends(get_db_session),
+) -> User:
+    """
+    Permite acesso via JWT normal OU via cabeçalho X-Hermes-Token (comparação em tempo constante)
+    quando HERMES_API_TOKEN está configurado no ambiente — ideal para crons e skills do Hermes.
+    """
+    hermes_header = request.headers.get("X-Hermes-Token")
+    if hermes_header and settings.HERMES_API_TOKEN:
+        if secrets.compare_digest(hermes_header.strip(), settings.HERMES_API_TOKEN.strip()):
+            stmt = select(User).where(User.role == UserRole.ADMIN, User.is_active == True).limit(1)
+            admin_user = (await db.execute(stmt)).scalars().first()
+            if admin_user:
+                return admin_user
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="X-Hermes-Token inválido.",
+        )
+
+    return await get_current_user(request=request, auth=auth, db=db)
