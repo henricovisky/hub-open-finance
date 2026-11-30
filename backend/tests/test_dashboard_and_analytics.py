@@ -599,7 +599,55 @@ async def test_hermes_briefing_with_yoy_and_recurring_reminders(
             )
         )
 
-    test_db_session.add_all([tx_yoy] + rec_txs)
+    # Adiciona categoria para testar exclusão em recorrentes
+    cat_mercado = Category(name="Supermercado", context=FinancialContext.HOUSEHOLD, icon="cart", color="#ff0000")
+    test_db_session.add(cat_mercado)
+    await test_db_session.flush()
+
+    # Recorrente falso-positivo (Supermercado) - deve ser filtrado pela categoria
+    rec_txs_mercado = []
+    for m_back in [1, 2]:
+        pm = now.month - m_back
+        py = now.year
+        while pm <= 0:
+            pm += 12
+            py -= 1
+        rec_day = min(now.day + 2, 28)
+        rec_txs_mercado.append(
+            Transaction(
+                account_id=acc.id,
+                category_id=cat_mercado.id,
+                pluggy_transaction_id=f"tx-hermes-mercado-{m_back}",
+                date=datetime(py, pm, rec_day, 10, 0, 0, tzinfo=timezone.utc),
+                description="Mercado Semanal Dia a Dia",
+                amount=Decimal("150.00"),
+                type=TransactionType.EXPENSE,
+                context=FinancialContext.HOUSEHOLD,
+            )
+        )
+
+    # Recorrente falso-positivo com valor instável (> 15% variação)
+    rec_txs_instavel = []
+    for m_back, amt in [(1, Decimal("100.00")), (2, Decimal("150.00"))]:
+        pm = now.month - m_back
+        py = now.year
+        while pm <= 0:
+            pm += 12
+            py -= 1
+        rec_day = min(now.day + 2, 28)
+        rec_txs_instavel.append(
+            Transaction(
+                account_id=acc.id,
+                pluggy_transaction_id=f"tx-hermes-instavel-{m_back}",
+                date=datetime(py, pm, rec_day, 10, 0, 0, tzinfo=timezone.utc),
+                description="Servico Variavel Freelance",
+                amount=amt,
+                type=TransactionType.EXPENSE,
+                context=FinancialContext.HOUSEHOLD,
+            )
+        )
+
+    test_db_session.add_all([tx_yoy] + rec_txs + rec_txs_mercado + rec_txs_instavel)
     await test_db_session.commit()
 
     resp = await async_client.get(
@@ -612,6 +660,9 @@ async def test_hermes_briefing_with_yoy_and_recurring_reminders(
     assert data["same_month_last_year"]["is_comparable"] is True
     assert Decimal(str(data["same_month_last_year"]["expenses"])) == Decimal("2000.00")
     assert any("Internet Fibra" in r["title"] for r in data["recurring_reminders"])
+    # Garante que falso-positivos de varejo e instáveis foram filtrados
+    assert not any("Mercado" in r["title"] for r in data["recurring_reminders"])
+    assert not any("Servico Variavel" in r["title"] for r in data["recurring_reminders"])
     assert "Briefing Financeiro" in data["compact_markdown"]
 
 

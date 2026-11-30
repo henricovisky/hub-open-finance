@@ -756,7 +756,7 @@ async def get_dashboard_categories(
     period: Optional[str] = Query(None, description="Formato YYYY-MM"),
     exclude_account_types: Optional[str] = Query(None, description="Tipos a excluir separados por vírgula, ex.: CREDIT"),
     exclude_account_ids: Optional[str] = Query(None, description="UUIDs de contas a excluir separados por vírgula"),
-    current_user: User = Depends(require_user),
+    current_user: User = Depends(require_user_or_hermes_token),
     db: AsyncSession = Depends(get_db_session),
 ):
     """
@@ -982,8 +982,14 @@ async def get_hermes_briefing(
         expenses_variation_pct=yoy_var_pct,
     )
 
-    # 2. Top desvios por categoria vs média 3 meses
-    deviations_raw = [c for c in cat_summary if c.variation_vs_avg_pct is not None and c.three_month_avg > Decimal("0.00")]
+    # 2. Top desvios por categoria vs média 3 meses (somente total > 0, média 3m > 0 e |variação| >= 10%)
+    deviations_raw = [
+        c for c in cat_summary
+        if c.total_amount > Decimal("0.00")
+        and c.three_month_avg > Decimal("0.00")
+        and c.variation_vs_avg_pct is not None
+        and abs(float(c.variation_vs_avg_pct)) >= 10.0
+    ]
     deviations_raw.sort(key=lambda c: abs(float(c.variation_vs_avg_pct or 0)), reverse=True)
     top_category_deviations = [
         CategoryDeviationItem(
@@ -1124,9 +1130,26 @@ async def get_hermes_briefing(
             continue
         if any(key in pk or pk in key for pk in paid_keys_this_month):
             continue
+
+        # 1. Ignorar categorias de gasto variável do dia a dia
+        cat_name = (info.get("category_name") or "").lower()
+        if any(exc in cat_name for exc in ("alimenta", "mercado", "transporte", "combust", "lazer", "restaurante", "outro")):
+            continue
+
         avg_amt = round(sum(info["amounts"], Decimal("0.00")) / Decimal(len(info["amounts"])), 2)
         if avg_amt < Decimal("20.00"):
             continue
+
+        # 2. Validar estabilidade de valor entre meses: (max - min) / avg <= 0.15
+        amt_spread = max(info["amounts"]) - min(info["amounts"])
+        if (amt_spread / avg_amt) > Decimal("0.15"):
+            continue
+
+        # 3. Validar proximidade das datas no mês: max - min <= 5
+        day_spread = max(info["days"]) - min(info["days"])
+        if day_spread > 5:
+            continue
+
         avg_day = min(max(1, round(sum(info["days"]) / len(info["days"]))), last_day_month)
         due_d = date(target_year, target_month, avg_day)
         days_diff = (due_d - today).days
@@ -1193,13 +1216,21 @@ async def get_hermes_briefing(
         f"• {emoji_status} Dia a dia: *{_fmt_brl(weekly.spent_this_week)}* de {_fmt_brl(target_to_show)} ({pct_of_target:.0f}%)",
         free_label,
         f"• Mês ({period_str}): *{_fmt_brl(overview.monthly_expenses)}* vs média 3m {_fmt_brl(overview.three_month_avg_expenses)}"
-        + (f" ({vs_3m_pct:+.0f}%)" if vs_3m_pct is not None else ""),
+        + (f" ({vs_3m_pct:+.1f}%)".replace(".", ",") if vs_3m_pct is not None else ""),
     ]
     if same_month_last_year.has_data and same_month_last_year.is_comparable:
         lines.append(
             f"• Mesmo mês ano passado ({same_month_last_year.month}): {_fmt_brl(same_month_last_year.expenses)}"
-            + (f" ({same_month_last_year.expenses_variation_pct:+.0f}%)" if same_month_last_year.expenses_variation_pct is not None else "")
+            + (f" ({same_month_last_year.expenses_variation_pct:+.1f}%)".replace(".", ",") if same_month_last_year.expenses_variation_pct is not None else "")
         )
+    if top_category_deviations:
+        dev_strs = []
+        for d in top_category_deviations[:2]:
+            if d.variation_vs_3m_pct is not None:
+                pct_str = f"{d.variation_vs_3m_pct:+.1f}%".replace(".", ",")
+                dev_strs.append(f"{d.category_name} {pct_str} ({_fmt_brl(d.current_amount)})")
+        if dev_strs:
+            lines.append(f"• Desvios de categoria: {' | '.join(dev_strs)}")
     if reminders:
         top_rem = "; ".join(f"{r.title} (~{_fmt_brl(r.expected_amount)}, dia {r.due_day})" for r in reminders[:3])
         lines.append(f"• Lembretes recorrentes: {top_rem}")
