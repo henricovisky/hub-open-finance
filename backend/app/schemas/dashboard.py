@@ -120,6 +120,7 @@ class WeeklyPulseResponse(BaseModel):
 class YearOverYearComparison(BaseModel):
     month: str  # "YYYY-MM" do ano anterior
     has_data: bool = False
+    is_comparable: bool = False
     income: Decimal = Decimal("0.00")
     expenses: Decimal = Decimal("0.00")
     net: Decimal = Decimal("0.00")

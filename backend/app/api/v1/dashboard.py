@@ -1,4 +1,5 @@
 import re
+import uuid
 from calendar import monthrange
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -98,10 +99,63 @@ def get_prev_months_range(year: int, month: int, num_months: int = 3) -> tuple[d
     return start, end
 
 
+def _parse_exclusions(
+    exclude_types_str: Optional[str],
+    exclude_ids_str: Optional[str],
+) -> tuple[set[str], set[uuid.UUID]]:
+    types = set()
+    if exclude_types_str:
+        for t in exclude_types_str.split(","):
+            clean = t.strip().upper()
+            if clean:
+                types.add(clean)
+    ids = set()
+    if exclude_ids_str:
+        for raw in exclude_ids_str.split(","):
+            clean = raw.strip()
+            if clean:
+                try:
+                    ids.add(uuid.UUID(clean))
+                except ValueError:
+                    pass
+    return types, ids
+
+
+async def _get_scoped_account_ids(
+    db: AsyncSession,
+    user: User,
+    exclude_types: Optional[str] = None,
+    exclude_ids: Optional[str] = None,
+) -> Optional[List[uuid.UUID]]:
+    base_ids = await get_authorized_account_ids(db, user)
+    ex_types, ex_ids = _parse_exclusions(exclude_types, exclude_ids)
+    if not ex_types and not ex_ids:
+        return base_ids
+
+    stmt = select(Account.id, Account.type).where(Account.is_active.is_(True))
+    if base_ids is not None:
+        if not base_ids:
+            return []
+        stmt = stmt.where(Account.id.in_(base_ids))
+    res = await db.execute(stmt)
+    rows = res.all()
+    effective = []
+    for acc_id, acc_type in rows:
+        type_str = acc_type.value if hasattr(acc_type, "value") else str(acc_type)
+        if type_str.upper() in ex_types:
+            continue
+        if acc_id in ex_ids:
+            continue
+        effective.append(acc_id)
+    return effective
+
+
 @router.get("/overview", response_model=DashboardOverviewResponse)
 async def get_dashboard_overview(
     context: Optional[FinancialContext] = None,
     period: Optional[str] = Query(None, description="Formato YYYY-MM"),
+    exclude_account_types: Optional[str] = Query(None, description="Tipos a excluir separados por vírgula, ex.: CREDIT"),
+    exclude_account_ids: Optional[str] = Query(None, description="UUIDs de contas a excluir separados por vírgula"),
     current_user: User = Depends(require_user),
     db: AsyncSession = Depends(get_db_session),
 ):
@@ -125,7 +179,7 @@ async def get_dashboard_overview(
     else:
         month_elapsed_pct = 0.0
 
-    authorized_ids = await get_authorized_account_ids(db, current_user)
+    authorized_ids = await _get_scoped_account_ids(db, current_user, exclude_account_types, exclude_account_ids)
 
     # Membro é estritamente limitado ao contexto HOUSEHOLD
     if current_user.role != UserRole.ADMIN:
@@ -303,6 +357,8 @@ async def get_dashboard_weekly_pulse(
     context: Optional[FinancialContext] = None,
     period: Optional[str] = Query(None, description="Formato YYYY-MM"),
     scope: str = Query("day_to_day", description="day_to_day (gastos variáveis) ou all (todas as despesas)"),
+    exclude_account_types: Optional[str] = Query(None, description="Tipos a excluir separados por vírgula, ex.: CREDIT"),
+    exclude_account_ids: Optional[str] = Query(None, description="UUIDs de contas a excluir separados por vírgula"),
     current_user: User = Depends(require_user),
     db: AsyncSession = Depends(get_db_session),
 ):
@@ -319,7 +375,7 @@ async def get_dashboard_weekly_pulse(
     period_str = f"{target_year:04d}-{target_month:02d}"
     applied_scope = "all" if scope == "all" else "day_to_day"
 
-    authorized_ids = await get_authorized_account_ids(db, current_user)
+    authorized_ids = await _get_scoped_account_ids(db, current_user, exclude_account_types, exclude_account_ids)
     if current_user.role != UserRole.ADMIN:
         applied_context = "HOUSEHOLD"
     elif context and context != FinancialContext.CONSOLIDATED:
@@ -634,13 +690,15 @@ async def get_dashboard_cashflow(
     months: int = Query(6, ge=1, le=24, description="Número de meses de histórico"),
     context: Optional[FinancialContext] = None,
     period: Optional[str] = Query(None, description="Mês de referência YYYY-MM"),
+    exclude_account_types: Optional[str] = Query(None, description="Tipos a excluir separados por vírgula, ex.: CREDIT"),
+    exclude_account_ids: Optional[str] = Query(None, description="UUIDs de contas a excluir separados por vírgula"),
     current_user: User = Depends(require_user),
     db: AsyncSession = Depends(get_db_session),
 ):
     """Retorna a evolução mensal de receitas, despesas e saldo líquido para gráficos."""
     now = datetime.now(timezone.utc)
     ref_year, ref_month = _parse_period(period, now)
-    authorized_ids = await get_authorized_account_ids(db, current_user)
+    authorized_ids = await _get_scoped_account_ids(db, current_user, exclude_account_types, exclude_account_ids)
     applied_context = "HOUSEHOLD" if current_user.role != UserRole.ADMIN else (context.value if (context and context != FinancialContext.CONSOLIDATED) else "ALL")
 
     result_items: List[MonthlyCashflowItem] = []
@@ -696,6 +754,8 @@ async def get_dashboard_cashflow(
 async def get_dashboard_categories(
     context: Optional[FinancialContext] = None,
     period: Optional[str] = Query(None, description="Formato YYYY-MM"),
+    exclude_account_types: Optional[str] = Query(None, description="Tipos a excluir separados por vírgula, ex.: CREDIT"),
+    exclude_account_ids: Optional[str] = Query(None, description="UUIDs de contas a excluir separados por vírgula"),
     current_user: User = Depends(require_user),
     db: AsyncSession = Depends(get_db_session),
 ):
@@ -705,7 +765,7 @@ async def get_dashboard_categories(
     """
     now = datetime.now(timezone.utc)
     target_year, target_month = _parse_period(period, now)
-    authorized_ids = await get_authorized_account_ids(db, current_user)
+    authorized_ids = await _get_scoped_account_ids(db, current_user, exclude_account_types, exclude_account_ids)
     applied_context = "HOUSEHOLD" if current_user.role != UserRole.ADMIN else (context.value if (context and context != FinancialContext.CONSOLIDATED) else "ALL")
 
     # Mês selecionado
@@ -820,6 +880,8 @@ async def get_hermes_briefing(
     context: Optional[FinancialContext] = None,
     period: Optional[str] = Query(None, description="Formato YYYY-MM"),
     lookahead_days: int = Query(10, ge=1, le=31, description="Janela em dias para lembrar pagamentos recorrentes"),
+    exclude_account_types: Optional[str] = Query(None, description="Tipos a excluir separados por vírgula, ex.: CREDIT"),
+    exclude_account_ids: Optional[str] = Query(None, description="UUIDs de contas a excluir separados por vírgula"),
     current_user: User = Depends(require_user_or_hermes_token),
     db: AsyncSession = Depends(get_db_session),
 ):
@@ -838,6 +900,8 @@ async def get_hermes_briefing(
     overview = await get_dashboard_overview(
         context=context,
         period=period_str,
+        exclude_account_types=exclude_account_types,
+        exclude_account_ids=exclude_account_ids,
         current_user=current_user,
         db=db,
     )
@@ -845,6 +909,8 @@ async def get_hermes_briefing(
         context=context,
         period=period_str,
         scope="day_to_day",
+        exclude_account_types=exclude_account_types,
+        exclude_account_ids=exclude_account_ids,
         current_user=current_user,
         db=db,
     )
@@ -852,17 +918,21 @@ async def get_hermes_briefing(
         months=4,
         context=context,
         period=period_str,
+        exclude_account_types=exclude_account_types,
+        exclude_account_ids=exclude_account_ids,
         current_user=current_user,
         db=db,
     )
     cat_summary = await get_dashboard_categories(
         context=context,
         period=period_str,
+        exclude_account_types=exclude_account_types,
+        exclude_account_ids=exclude_account_ids,
         current_user=current_user,
         db=db,
     )
 
-    authorized_ids = await get_authorized_account_ids(db, current_user)
+    authorized_ids = await _get_scoped_account_ids(db, current_user, exclude_account_types, exclude_account_ids)
     applied_context = overview.context_applied
 
     # 1. Comparação com o mesmo mês do ano anterior (YoY)
@@ -895,9 +965,17 @@ async def get_hermes_briefing(
     if yoy_has_data and yoy_exp > Decimal("0.00"):
         yoy_var_pct = round(float(((overview.monthly_expenses - yoy_exp) / yoy_exp) * Decimal("100.0")), 1)
 
+    is_comparable = False
+    if yoy_has_data:
+        if overview.three_month_avg_expenses > Decimal("0.00"):
+            is_comparable = yoy_exp >= (overview.three_month_avg_expenses * Decimal("0.25"))
+        else:
+            is_comparable = yoy_exp >= Decimal("500.00")
+
     same_month_last_year = YearOverYearComparison(
         month=f"{yoy_year:04d}-{target_month:02d}",
         has_data=yoy_has_data,
+        is_comparable=is_comparable,
         income=yoy_inc,
         expenses=yoy_exp,
         net=yoy_inc - yoy_exp,
@@ -1085,7 +1163,7 @@ async def get_hermes_briefing(
         if vs_3m_pct >= 15.0:
             alerts.append(f"Gastos do mês estão {vs_3m_pct:+.0f}% acima da média dos últimos 3 meses.")
 
-    if same_month_last_year.has_data and same_month_last_year.expenses_variation_pct is not None and same_month_last_year.expenses_variation_pct >= 15.0:
+    if same_month_last_year.has_data and same_month_last_year.is_comparable and same_month_last_year.expenses_variation_pct is not None and same_month_last_year.expenses_variation_pct >= 15.0:
         alerts.append(f"Gastos estão {same_month_last_year.expenses_variation_pct:+.0f}% acima do mesmo mês do ano passado ({same_month_last_year.month}).")
 
     overdue_rems = [r for r in reminders if r.status == "POSSIBLY_OVERDUE"]
@@ -1100,14 +1178,24 @@ async def get_hermes_briefing(
     free_label = f"• Livre até domingo: *{_fmt_brl(max(Decimal('0.00'), weekly.remaining_this_week))}*"
     if weekly.is_balance_capped:
         free_label += " (limitado pelo saldo em conta)"
+
+    ctx_title_map = {
+        "HOUSEHOLD": "Casa",
+        "PERSONAL": "Pessoal",
+        "ALL": "Consolidado",
+    }
+    ctx_label = ctx_title_map.get(applied_context, applied_context)
+    target_to_show = weekly.planned_weekly_target if weekly.planned_weekly_target > Decimal("0.00") else weekly.weekly_target
+    pct_of_target = round(float((weekly.spent_this_week / target_to_show) * Decimal("100.0")), 0) if target_to_show > Decimal("0.00") else 0.0
+
     lines = [
-        f"{emoji_status} *Pulso da Semana ({weekly.week_label})*",
-        f"• Dia a dia: *{_fmt_brl(weekly.spent_this_week)}* de {_fmt_brl(weekly.weekly_target)} ({weekly.pct_of_target:.0f}%)",
+        f"📊 *Briefing Financeiro — {ctx_label}* ({weekly.week_label})",
+        f"• {emoji_status} Dia a dia: *{_fmt_brl(weekly.spent_this_week)}* de {_fmt_brl(target_to_show)} ({pct_of_target:.0f}%)",
         free_label,
         f"• Mês ({period_str}): *{_fmt_brl(overview.monthly_expenses)}* vs média 3m {_fmt_brl(overview.three_month_avg_expenses)}"
         + (f" ({vs_3m_pct:+.0f}%)" if vs_3m_pct is not None else ""),
     ]
-    if same_month_last_year.has_data:
+    if same_month_last_year.has_data and same_month_last_year.is_comparable:
         lines.append(
             f"• Mesmo mês ano passado ({same_month_last_year.month}): {_fmt_brl(same_month_last_year.expenses)}"
             + (f" ({same_month_last_year.expenses_variation_pct:+.0f}%)" if same_month_last_year.expenses_variation_pct is not None else "")

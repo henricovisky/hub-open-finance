@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
-from app.api.deps import require_admin, require_user
+from app.api.deps import require_admin, require_user, require_user_or_hermes_token
 from app.core.database import get_db_session
 from app.models.base import FinancialContext, UserRole
 from app.models.finance import Account, AccountType
@@ -33,7 +33,7 @@ async def list_accounts(
     account_type: Optional[AccountType] = None,
     include_inactive: bool = False,
     include_hidden: bool = False,
-    current_user: User = Depends(require_user),
+    current_user: User = Depends(require_user_or_hermes_token),
     db: AsyncSession = Depends(get_db_session),
 ):
     """
@@ -99,10 +99,15 @@ async def get_account(
 async def update_account(
     account_id: uuid.UUID,
     payload: AccountUpdate,
-    admin: User = Depends(require_admin),
+    current_user: User = Depends(require_user_or_hermes_token),
     db: AsyncSession = Depends(get_db_session),
 ):
     """Atualiza metadados e contexto da conta (Casa vs Pessoal). Restrito ao ADMIN."""
+    if current_user.role != UserRole.ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Acesso restrito ao perfil Administrador.",
+        )
     stmt = select(Account).where(Account.id == account_id).options(selectinload(Account.card))
     result = await db.execute(stmt)
     account = result.scalar_one_or_none()

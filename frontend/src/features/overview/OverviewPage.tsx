@@ -28,6 +28,10 @@ import {
   BarChart3,
   Layers,
   Wallet,
+  SlidersHorizontal,
+  Eye,
+  EyeOff,
+  X,
 } from 'lucide-react';
 import clsx from 'clsx';
 
@@ -56,11 +60,56 @@ function StatusPill({ status }: { status: 'ON_TRACK' | 'ATTENTION' | 'OVER' | st
   );
 }
 
+const ACCOUNT_TYPE_LABELS: Record<string, string> = {
+  BANK: 'Conta Corrente',
+  CREDIT: 'Cartão de Crédito',
+  INVESTMENT: 'Investimentos',
+  OTHER: 'Outro',
+};
+
+const CONTEXT_LABELS: Record<string, string> = {
+  HOUSEHOLD: 'Casa',
+  PERSONAL: 'Pessoal',
+};
+
 export function OverviewPage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { hideValues } = useTheme();
+
+  const [showAccountsModal, setShowAccountsModal] = useState(false);
+
+  // Consulta de contas incluindo ocultas para o seletor rápido
+  const { data: allAccounts = [], isLoading: isAccountsLoading } = useQuery<any[]>({
+    queryKey: ['accounts', 'include-hidden'],
+    queryFn: async () => {
+      try {
+        const res = await api.get<any>('/accounts?include_hidden=true');
+        return Array.isArray(res) ? res : (res?.data || []);
+      } catch {
+        return [];
+      }
+    },
+  });
+
+  const hiddenCount = useMemo(() => {
+    return allAccounts.filter((a: any) => a.is_hidden).length;
+  }, [allAccounts]);
+
+  const toggleAccountMutation = useMutation({
+    mutationFn: async ({ accountId, is_hidden }: { accountId: string; is_hidden: boolean }) => {
+      return api.patch(`/accounts/${accountId}`, { is_hidden });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['accounts'] });
+      queryClient.invalidateQueries({ queryKey: ['weekly-pulse'] });
+      queryClient.invalidateQueries({ queryKey: ['overview'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard-cashflow-4m'] });
+      queryClient.invalidateQueries({ queryKey: ['categories-summary'] });
+      queryClient.invalidateQueries({ queryKey: ['recent-transactions'] });
+    },
+  });
 
   const context = searchParams.get('context') || 'HOUSEHOLD';
   const period = searchParams.get('period') || '';
@@ -324,6 +373,23 @@ export function OverviewPage() {
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowAccountsModal(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-xl bg-surface border border-border text-text-secondary hover:text-text-primary hover:bg-surface-2 transition-colors"
+            title="Gerenciar visibilidade das contas"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            <span>
+              Contas
+              {hiddenCount > 0 && (
+                <span className="ml-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-warning-bg text-warning border border-warning/30">
+                  {hiddenCount} oculta{hiddenCount > 1 ? 's' : ''}
+                </span>
+              )}
+            </span>
+          </button>
+
           <button
             type="button"
             onClick={() => syncMutation.mutate()}
@@ -1021,6 +1087,115 @@ export function OverviewPage() {
           </div>
         )}
       </section>
+
+      {/* Modal de Gerenciamento de Contas e Visibilidade */}
+      {showAccountsModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fade-in"
+          onClick={() => setShowAccountsModal(false)}
+        >
+          <div
+            className="w-full max-w-lg bg-surface border border-border rounded-2xl p-5 shadow-elevated space-y-4 max-h-[85vh] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-2 border-b border-border">
+              <div className="space-y-0.5">
+                <h3 className="text-sm font-bold text-text-primary flex items-center gap-1.5">
+                  <SlidersHorizontal className="w-4 h-4 text-primary" />
+                  <span>Gerenciar Visibilidade de Contas</span>
+                </h3>
+                <p className="text-[11px] text-text-muted">
+                  Contas ocultas são desconsideradas no saldo livre, pulso semanal e relatórios.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAccountsModal(false)}
+                className="p-1 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="overflow-y-auto space-y-2 max-h-[60vh] pr-1">
+              {isAccountsLoading ? (
+                <div className="p-4 text-center text-xs text-text-muted">Carregando contas...</div>
+              ) : allAccounts.length === 0 ? (
+                <div className="p-4 text-center text-xs text-text-muted">Nenhuma conta encontrada.</div>
+              ) : (
+                allAccounts.map((acc: any) => {
+                  const isHidden = !!acc.is_hidden;
+                  const typeLabel = ACCOUNT_TYPE_LABELS[acc.type] || acc.type;
+                  const contextLabel = CONTEXT_LABELS[acc.owner_context] || acc.owner_context || 'Geral';
+
+                  return (
+                    <div
+                      key={acc.id}
+                      className={clsx(
+                        'flex items-center justify-between p-3 rounded-xl border transition-colors',
+                        isHidden
+                          ? 'bg-surface-2/40 border-border/50 opacity-70'
+                          : 'bg-surface border-border hover:border-border-strong'
+                      )}
+                    >
+                      <div className="space-y-1 min-w-0 pr-3">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={clsx(
+                              'text-xs font-semibold truncate',
+                              isHidden ? 'text-text-muted line-through' : 'text-text-primary'
+                            )}
+                          >
+                            {acc.name}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 text-[10px]">
+                          <span className="px-1.5 py-0.5 rounded-md bg-surface-2 text-text-secondary border border-border">
+                            {typeLabel}
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded-md bg-surface-2 text-text-muted">
+                            {contextLabel}
+                          </span>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          toggleAccountMutation.mutate({
+                            accountId: acc.id,
+                            is_hidden: !isHidden,
+                          })
+                        }
+                        disabled={toggleAccountMutation.isPending}
+                        className={clsx(
+                          'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all shrink-0',
+                          isHidden
+                            ? 'bg-surface-2 text-text-muted hover:text-text-primary border border-border'
+                            : 'bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500/20 border border-emerald-500/30'
+                        )}
+                        title={isHidden ? 'Clique para reexibir' : 'Clique para ocultar'}
+                      >
+                        {isHidden ? (
+                          <>
+                            <EyeOff className="w-3.5 h-3.5" />
+                            <span>Oculta</span>
+                          </>
+                        ) : (
+                          <>
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>Visível</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

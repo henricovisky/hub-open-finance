@@ -609,9 +609,10 @@ async def test_hermes_briefing_with_yoy_and_recurring_reminders(
     assert resp.status_code == 200
     data = resp.json()
     assert data["same_month_last_year"]["has_data"] is True
+    assert data["same_month_last_year"]["is_comparable"] is True
     assert Decimal(str(data["same_month_last_year"]["expenses"])) == Decimal("2000.00")
     assert any("Internet Fibra" in r["title"] for r in data["recurring_reminders"])
-    assert "Pulso da Semana" in data["compact_markdown"]
+    assert "Briefing Financeiro" in data["compact_markdown"]
 
 
 @pytest.mark.asyncio
@@ -684,3 +685,123 @@ async def test_dashboard_weekly_pulse_capped_by_liquid_balance(
     assert data["is_balance_capped"] is True
     assert data["status"] == "ATTENTION"
     assert "Limitado pelo saldo" in data["story_headline"]
+
+
+@pytest.mark.asyncio
+async def test_accounts_and_exclusions_with_hermes_token(
+    async_client: AsyncClient,
+    test_db_session: AsyncSession,
+    monkeypatch,
+):
+    """
+    Valida:
+    1. Acesso a GET /api/v1/accounts e PATCH /api/v1/accounts/{id} via X-Hermes-Token.
+    2. Filtragem por exclude_account_types e exclude_account_ids no /dashboard/hermes-briefing.
+    3. Trava de sanidade de YoY (is_comparable=False quando despesa passada é irrisória).
+    """
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "HERMES_API_TOKEN", "hermes-accounts-token-456")
+
+    admin = User(
+        email="admin_accounts_hermes@example.com",
+        password_hash=hash_password("password123"),
+        name="Admin Accounts Hermes",
+        role=UserRole.ADMIN,
+        is_active=True,
+    )
+    test_db_session.add(admin)
+    await test_db_session.flush()
+
+    conn = FinancialConnection(
+        owner_user_id=admin.id,
+        pluggy_item_id="item-hermes-acc",
+        connector_id=2,
+        institution_name="Itaú",
+        status=ConnectionStatus.CONNECTED,
+    )
+    test_db_session.add(conn)
+    await test_db_session.flush()
+
+    acc_bank = Account(
+        connection_id=conn.id,
+        pluggy_account_id="acc-bank-1",
+        name="Itaú C/C",
+        type=AccountType.BANK,
+        current_balance=Decimal("1500.00"),
+        owner_context=FinancialContext.HOUSEHOLD,
+        is_active=True,
+    )
+    acc_credit = Account(
+        connection_id=conn.id,
+        pluggy_account_id="acc-credit-1",
+        name="Itaú Black",
+        type=AccountType.CREDIT,
+        current_balance=Decimal("0.00"),
+        owner_context=FinancialContext.HOUSEHOLD,
+        is_active=True,
+    )
+    test_db_session.add_all([acc_bank, acc_credit])
+    await test_db_session.flush()
+
+    now = datetime.now(timezone.utc)
+    # Transação ínfima no mesmo mês ano passado (ex: 2.00) vs mês atual (ex: 1000.00)
+    tx_tiny_yoy = Transaction(
+        account_id=acc_bank.id,
+        pluggy_transaction_id="tx-tiny-yoy",
+        date=datetime(now.year - 1, now.month, 5, 12, 0, 0, tzinfo=timezone.utc),
+        description="Bala",
+        amount=Decimal("2.00"),
+        type=TransactionType.EXPENSE,
+        context=FinancialContext.HOUSEHOLD,
+    )
+    tx_credit = Transaction(
+        account_id=acc_credit.id,
+        pluggy_transaction_id="tx-credit-exp",
+        date=now,
+        description="Compra Cartao",
+        amount=Decimal("350.00"),
+        type=TransactionType.EXPENSE,
+        context=FinancialContext.HOUSEHOLD,
+    )
+    test_db_session.add_all([tx_tiny_yoy, tx_credit])
+    await test_db_session.commit()
+
+    headers = {"X-Hermes-Token": "hermes-accounts-token-456"}
+
+    # 1. GET /api/v1/accounts via Hermes token
+    resp_accs = await async_client.get("/api/v1/accounts?include_hidden=true", headers=headers)
+    assert resp_accs.status_code == 200
+    acc_list = resp_accs.json()
+    assert len(acc_list) >= 2
+    assert any(a["id"] == str(acc_credit.id) for a in acc_list)
+
+    # 2. PATCH /api/v1/accounts/{id} via Hermes token para ocultar conta
+    resp_patch = await async_client.patch(
+        f"/api/v1/accounts/{acc_credit.id}",
+        json={"is_hidden": True},
+        headers=headers,
+    )
+    assert resp_patch.status_code == 200
+    assert resp_patch.json()["is_hidden"] is True
+
+    # Reativa a conta para testar o exclude_account_types
+    await async_client.patch(
+        f"/api/v1/accounts/{acc_credit.id}",
+        json={"is_hidden": False},
+        headers=headers,
+    )
+
+    # 3. GET /dashboard/hermes-briefing com exclusão de CREDIT
+    resp_briefing = await async_client.get(
+        "/api/v1/dashboard/hermes-briefing?exclude_account_types=CREDIT",
+        headers=headers,
+    )
+    assert resp_briefing.status_code == 200
+    briefing_data = resp_briefing.json()
+
+    # Como tx_tiny_yoy é R$ 2,00 (menor que 500 e menor que 25% da média), is_comparable deve ser False
+    assert briefing_data["same_month_last_year"]["has_data"] is True
+    assert briefing_data["same_month_last_year"]["is_comparable"] is False
+    assert "Mesmo mês ano passado" not in briefing_data["compact_markdown"]
+    assert "Briefing Financeiro — Consolidado" in briefing_data["compact_markdown"]

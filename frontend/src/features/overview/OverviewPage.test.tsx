@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { OverviewPage } from './OverviewPage';
@@ -17,11 +17,13 @@ vi.mock('@/lib/api/client', () => ({
   api: {
     get: vi.fn(),
     post: vi.fn(),
+    patch: vi.fn(),
   },
 }));
 
 describe('OverviewPage (Modo Foco Visual v2.1)', () => {
   beforeEach(() => {
+    cleanup();
     vi.clearAllMocks();
     (api.get as any).mockImplementation(async (url: string) => {
       if (url === '/dashboard/weekly-pulse') {
@@ -170,6 +172,97 @@ describe('OverviewPage (Modo Foco Visual v2.1)', () => {
     await waitFor(() => {
       expect(screen.getByText(/Limitado pelo saldo ·/i)).toBeDefined();
       expect(screen.getByText(/Teto ajustado:/i)).toBeDefined();
+    });
+  });
+
+  it('exibe botão de Contas com contador de ocultas e permite alternar visibilidade', async () => {
+    vi.mocked(api.get).mockImplementation(async (url: string) => {
+      if (url.includes('/accounts')) {
+        return [
+          {
+            id: 'acc-1',
+            name: 'Nubank C/C',
+            type: 'BANK',
+            owner_context: 'HOUSEHOLD',
+            is_hidden: false,
+          },
+          {
+            id: 'acc-2',
+            name: 'Nubank Cartão',
+            type: 'CREDIT',
+            owner_context: 'HOUSEHOLD',
+            is_hidden: true,
+          },
+        ];
+      }
+      if (url.includes('/overview')) {
+        return {
+          total_balance: '1500.00',
+          monthly_income: '5000.00',
+          monthly_expenses: '3000.00',
+          net_savings: '2000.00',
+          three_month_avg_expenses: '2800.00',
+          savings_rate_pct: 40.0,
+          as_of: new Date().toISOString(),
+          context_applied: 'HOUSEHOLD',
+          has_stale_connections: false,
+          has_attention_connections: false,
+        };
+      }
+      if (url.includes('/weekly-pulse')) {
+        return {
+          week_label: '24 fev – 02 mar',
+          spent_this_week: '100.00',
+          weekly_target: '500.00',
+          planned_weekly_target: '500.00',
+          liquid_balance: '1500.00',
+          is_balance_capped: false,
+          remaining_this_week: '400.00',
+          days_left: 6,
+          daily_allowance: '66.67',
+          pct_of_target: 20.0,
+          status: 'ON_TRACK',
+          variation_vs_prev_weeks_pct: null,
+          daily_breakdown: [],
+          recent_weeks: [],
+          top_categories: [],
+          top_transactions: [],
+          story_headline: 'No ritmo esperado.',
+        };
+      }
+      return [];
+    });
+
+    vi.mocked(api.patch).mockResolvedValue({ success: true });
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <OverviewPage />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    // Deve exibir o botão com badge de 1 oculta
+    const contasBtn = await screen.findByTitle('Gerenciar visibilidade das contas');
+    expect(contasBtn).toBeDefined();
+    expect(await screen.findByText(/1 oculta/i)).toBeDefined();
+
+    // Clica para abrir o modal
+    fireEvent.click(contasBtn);
+
+    // Modal deve estar visível
+    expect(await screen.findByText('Gerenciar Visibilidade de Contas')).toBeDefined();
+    expect(screen.getByText('Nubank C/C')).toBeDefined();
+    expect(screen.getByText('Nubank Cartão')).toBeDefined();
+
+    // Clica no botão de visibilidade da conta visível para ocultar
+    const visivelBtn = screen.getByTitle('Clique para ocultar');
+    fireEvent.click(visivelBtn);
+
+    await waitFor(() => {
+      expect(api.patch).toHaveBeenCalledWith('/accounts/acc-1', { is_hidden: true });
     });
   });
 });
