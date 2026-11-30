@@ -36,7 +36,7 @@ export function PeriodPicker({ className }: { className?: string }) {
 
       <div className="flex items-center gap-1.5 px-2 py-1 text-text-primary font-semibold tabular-nums">
         <Calendar className="w-3.5 h-3.5 text-text-muted" />
-        <span>{formatPeriod(currentPeriod)}</span>
+        <span className="whitespace-nowrap">{formatPeriod(currentPeriod)}</span>
       </div>
 
       <button

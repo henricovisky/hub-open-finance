@@ -285,8 +285,10 @@ async def test_wealth_endpoints_and_rbac_visibility(
         json={"email": "admin_wealth@example.com", "password": "password123"},
     )
     assert login_admin.status_code == 200
+    admin_token = login_admin.json()["access_token"]
+    admin_headers = {"Authorization": f"Bearer {admin_token}"}
 
-    admin_summary = await async_client.get("/api/v1/wealth/summary")
+    admin_summary = await async_client.get("/api/v1/wealth/summary", headers=admin_headers)
     assert admin_summary.status_code == 200
     data_admin = admin_summary.json()
     assert Decimal(str(data_admin["cash_balance"])) == Decimal("5000.00")
@@ -297,7 +299,7 @@ async def test_wealth_endpoints_and_rbac_visibility(
     assert Decimal(str(data_admin["personal_net_worth"])) == Decimal("80000.00")
 
     # Admin consulta lista de investimentos (vê o pessoal)
-    admin_invs = await async_client.get("/api/v1/investments")
+    admin_invs = await async_client.get("/api/v1/investments", headers=admin_headers)
     assert admin_invs.status_code == 200
     assert len(admin_invs.json()) == 1
 
@@ -308,9 +310,11 @@ async def test_wealth_endpoints_and_rbac_visibility(
         json={"email": "member_wealth@example.com", "password": "password123"},
     )
     assert login_member.status_code == 200
+    member_token = login_member.json()["access_token"]
+    member_headers = {"Authorization": f"Bearer {member_token}"}
 
     # Membro consulta /wealth/summary: patrimônio pessoal fica oculto / zero
-    member_summary = await async_client.get("/api/v1/wealth/summary")
+    member_summary = await async_client.get("/api/v1/wealth/summary", headers=member_headers)
     assert member_summary.status_code == 200
     data_member = member_summary.json()
     assert Decimal(str(data_member["net_worth"])) == Decimal("3500.00")  # Apenas conjunto
@@ -318,16 +322,16 @@ async def test_wealth_endpoints_and_rbac_visibility(
     assert Decimal(str(data_member["personal_net_worth"])) == Decimal("0.00")
 
     # Membro consulta lista de investimentos: como a conta é Pessoal (sem permissão), lista vem vazia!
-    member_invs = await async_client.get("/api/v1/investments")
+    member_invs = await async_client.get("/api/v1/investments", headers=member_headers)
     assert member_invs.status_code == 200
     assert len(member_invs.json()) == 0
 
     # Membro tenta acessar diretamente o ID do investimento pessoal -> 403 Forbidden!
-    inv_forbidden = await async_client.get(f"/api/v1/investments/{inv_personal.id}")
+    inv_forbidden = await async_client.get(f"/api/v1/investments/{inv_personal.id}", headers=member_headers)
     assert inv_forbidden.status_code == 403
 
     # Membro acessa a fatura da Casa -> 200 OK!
-    bill_ok = await async_client.get(f"/api/v1/bills/{bill_house.id}")
+    bill_ok = await async_client.get(f"/api/v1/bills/{bill_house.id}", headers=member_headers)
     assert bill_ok.status_code == 200
     assert Decimal(str(bill_ok.json()["total_amount"])) == Decimal("1500.00")
 

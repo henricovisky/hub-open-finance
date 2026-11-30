@@ -327,6 +327,22 @@ async def get_dashboard_weekly_pulse(
     else:
         applied_context = "ALL"
 
+    # Saldo Líquido Disponível em contas ativas e não ocultas (mesma query de get_dashboard_overview)
+    acc_filter = [
+        Account.is_active == True,
+        Account.is_hidden.is_(False),
+        Account.type.in_([AccountType.BANK, AccountType.OTHER]),
+    ]
+    if authorized_ids is not None:
+        acc_filter.append(Account.id.in_(authorized_ids))
+    if applied_context != "ALL":
+        acc_filter.append(Account.owner_context == applied_context)
+
+    acc_stmt = select(Account).where(*acc_filter)
+    acc_res = await db.execute(acc_stmt)
+    accounts = acc_res.scalars().all()
+    liquid_balance = sum((a.current_balance or Decimal("0.00") for a in accounts), Decimal("0.00"))
+
     # Define a data-âncora da semana ativa:
     # Se for o mês atual, usa hoje; se for um mês passado, usa o último dia daquele mês.
     if target_year == now.year and target_month == now.month:
@@ -441,17 +457,16 @@ async def get_dashboard_weekly_pulse(
 
     # 4. Teto semanal: orçamento mensal / 4.33, com fallback na média das 3 semanas anteriores
     if monthly_budget_scope > Decimal("0.00"):
-        weekly_target = round(monthly_budget_scope / Decimal("4.33"), 2)
+        planned_weekly_target = round(monthly_budget_scope / Decimal("4.33"), 2)
         target_source = "budget"
     elif avg_previous_weeks > Decimal("0.00"):
-        weekly_target = avg_previous_weeks
+        planned_weekly_target = avg_previous_weeks
         target_source = "avg_3m"
     else:
-        weekly_target = Decimal("0.00")
+        planned_weekly_target = Decimal("0.00")
         target_source = "none"
 
-    remaining_this_week = weekly_target - spent_this_week
-    pct_of_target = round(float((spent_this_week / weekly_target) * Decimal("100.0")), 1) if weekly_target > 0 else 0.0
+    budget_remaining = planned_weekly_target - spent_this_week
 
     # Dias decorridos na semana
     if week_start_date <= today <= week_end_date:
@@ -462,26 +477,76 @@ async def get_dashboard_weekly_pulse(
         days_elapsed = 0
     days_remaining = max(0, 7 - days_elapsed)
 
-    # Semáforo semanal (considerando ritmo da semana)
-    expected_week_pct = (days_elapsed / 7.0) * 100.0 if days_elapsed > 0 else 0.0
-    if weekly_target <= Decimal("0.00"):
-        status_flag = "ON_TRACK"
-    elif pct_of_target > 100.0:
-        status_flag = "OVER"
-    elif pct_of_target >= 80.0 or (days_elapsed <= 5 and pct_of_target > expected_week_pct + 20.0):
-        status_flag = "ATTENTION"
+    def _fmt_short(d: date) -> str:
+        return f"{d.day:02d} {PT_MONTHS_SHORT[d.month]}"
+
+    week_label = f"{_fmt_short(week_start_date)} – {_fmt_short(week_end_date)}"
+
+    def _brl(val: Decimal) -> str:
+        s = f"{abs(val):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+        return f"R$ {s}"
+
+    # Regra dinâmica (somente na semana atual: week_start_date <= today <= week_end_date)
+    if week_start_date <= today <= week_end_date and liquid_balance < budget_remaining:
+        is_balance_capped = True
+        remaining_this_week = max(Decimal("0.00"), liquid_balance)
+        weekly_target = spent_this_week + remaining_this_week
+        pct_of_target = (
+            round(float((spent_this_week / weekly_target) * Decimal("100.0")), 1)
+            if weekly_target > 0
+            else (100.0 if spent_this_week > 0 else 0.0)
+        )
+        if liquid_balance <= Decimal("0.00"):
+            status_flag = "OVER"
+            story_headline = "Sem saldo livre em conta agora — segure gastos até a próxima entrada."
+        else:
+            status_flag = "ATTENTION"
+            story_headline = f"Limitado pelo saldo: você tem {_brl(remaining_this_week)} disponíveis até domingo (meta: {_brl(planned_weekly_target)})."
     else:
-        status_flag = "ON_TRACK"
+        is_balance_capped = False
+        weekly_target = planned_weekly_target
+        remaining_this_week = budget_remaining
+        pct_of_target = (
+            round(float((spent_this_week / weekly_target) * Decimal("100.0")), 1)
+            if weekly_target > 0
+            else 0.0
+        )
+
+        # Semáforo semanal (considerando ritmo da semana)
+        expected_week_pct = (days_elapsed / 7.0) * 100.0 if days_elapsed > 0 else 0.0
+        if weekly_target <= Decimal("0.00"):
+            status_flag = "ON_TRACK"
+        elif pct_of_target > 100.0:
+            status_flag = "OVER"
+        elif pct_of_target >= 80.0 or (days_elapsed <= 5 and pct_of_target > expected_week_pct + 20.0):
+            status_flag = "ATTENTION"
+        else:
+            status_flag = "ON_TRACK"
+
+        if weekly_target <= Decimal("0.00"):
+            story_headline = (
+                f"Você gastou {_brl(spent_this_week)} no dia a dia nesta semana ({week_label})."
+                if spent_this_week > 0
+                else f"Nenhum gasto registrado nesta semana ({week_label})."
+            )
+        elif status_flag == "OVER":
+            story_headline = (
+                f"Atenção: a semana passou {_brl(abs(remaining_this_week))} do teto de {_brl(weekly_target)}."
+            )
+        elif status_flag == "ATTENTION":
+            story_headline = (
+                f"Ritmo acelerado: restam {_brl(remaining_this_week)} para os próximos {days_remaining} dias da semana."
+            )
+        else:
+            story_headline = (
+                f"Semana no ritmo: você ainda tem {_brl(remaining_this_week)} livres de {_brl(weekly_target)} no dia a dia."
+            )
 
     var_vs_prev = None
     if avg_previous_weeks > Decimal("0.00"):
         var_vs_prev = round(float(((spent_this_week - avg_previous_weeks) / avg_previous_weeks) * Decimal("100.0")), 1)
 
     # 5. Monta listas de saída
-    def _fmt_short(d: date) -> str:
-        return f"{d.day:02d} {PT_MONTHS_SHORT[d.month]}"
-
-    week_label = f"{_fmt_short(week_start_date)} – {_fmt_short(week_end_date)}"
 
     daily_breakdown = []
     for i in range(7):
@@ -535,30 +600,6 @@ async def get_dashboard_weekly_pulse(
         for t, c_name in current_week_txs[:5]
     ]
 
-    # Headline de storytelling (1 frase direta, sem jargão)
-    def _brl(val: Decimal) -> str:
-        s = f"{abs(val):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-        return f"R$ {s}"
-
-    if weekly_target <= Decimal("0.00"):
-        story_headline = (
-            f"Você gastou {_brl(spent_this_week)} no dia a dia nesta semana ({week_label})."
-            if spent_this_week > 0
-            else f"Nenhum gasto registrado nesta semana ({week_label})."
-        )
-    elif status_flag == "OVER":
-        story_headline = (
-            f"Atenção: a semana passou {_brl(abs(remaining_this_week))} do teto de {_brl(weekly_target)}."
-        )
-    elif status_flag == "ATTENTION":
-        story_headline = (
-            f"Ritmo acelerado: restam {_brl(remaining_this_week)} para os próximos {days_remaining} dias da semana."
-        )
-    else:
-        story_headline = (
-            f"Semana no ritmo: você ainda tem {_brl(remaining_this_week)} livres de {_brl(weekly_target)} no dia a dia."
-        )
-
     return WeeklyPulseResponse(
         as_of=now,
         context_applied=applied_context,
@@ -582,6 +623,9 @@ async def get_dashboard_weekly_pulse(
         top_categories=top_categories,
         top_transactions=top_transactions,
         story_headline=story_headline,
+        liquid_balance=liquid_balance,
+        planned_weekly_target=planned_weekly_target,
+        is_balance_capped=is_balance_capped,
     )
 
 
@@ -1053,10 +1097,13 @@ async def get_hermes_briefing(
 
     # 5. Bloco Markdown compacto pronto para Telegram / Hermes
     emoji_status = "🔴" if weekly.status == "OVER" else ("🟡" if weekly.status == "ATTENTION" else "🟢")
+    free_label = f"• Livre até domingo: *{_fmt_brl(max(Decimal('0.00'), weekly.remaining_this_week))}*"
+    if weekly.is_balance_capped:
+        free_label += " (limitado pelo saldo em conta)"
     lines = [
         f"{emoji_status} *Pulso da Semana ({weekly.week_label})*",
         f"• Dia a dia: *{_fmt_brl(weekly.spent_this_week)}* de {_fmt_brl(weekly.weekly_target)} ({weekly.pct_of_target:.0f}%)",
-        f"• Livre até domingo: *{_fmt_brl(max(Decimal('0.00'), weekly.remaining_this_week))}*",
+        free_label,
         f"• Mês ({period_str}): *{_fmt_brl(overview.monthly_expenses)}* vs média 3m {_fmt_brl(overview.three_month_avg_expenses)}"
         + (f" ({vs_3m_pct:+.0f}%)" if vs_3m_pct is not None else ""),
     ]

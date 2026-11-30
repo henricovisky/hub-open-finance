@@ -187,6 +187,7 @@ export function OverviewPage() {
   // Cálculos do Ato 1 (Pulso Semanal)
   const spentWeek = parseFloat(weeklyPulse?.spent_this_week || '0') || 0;
   const targetWeek = parseFloat(weeklyPulse?.weekly_target || '0') || 0;
+  const plannedTargetWeek = parseFloat(weeklyPulse?.planned_weekly_target || '0') || targetWeek;
   const remainingWeek = parseFloat(weeklyPulse?.remaining_this_week || '0') || 0;
   const pctWeek = weeklyPulse?.pct_of_target ?? 0;
   const daysRemaining = weeklyPulse?.days_remaining_in_week ?? 0;
@@ -433,7 +434,9 @@ export function OverviewPage() {
               {formatMoney(Math.abs(remainingWeek), hideValues)}
             </p>
             <p className="text-[11px] text-text-muted">
-              {remainingWeek > 0 && daysRemaining > 0
+              {weeklyPulse?.is_balance_capped
+                ? `Limitado pelo saldo · ≈ ${formatMoney(dailySafeAllowance, hideValues)}/dia`
+                : remainingWeek > 0 && daysRemaining > 0
                 ? `≈ ${formatMoney(dailySafeAllowance, hideValues)} por dia (${daysRemaining}d restantes)`
                 : daysRemaining === 0
                 ? 'Último dia da semana'
@@ -461,7 +464,9 @@ export function OverviewPage() {
               />
             </div>
             <p className="text-[11px] text-text-muted tabular-nums">
-              {targetWeek > 0
+              {weeklyPulse?.is_balance_capped
+                ? `Teto ajustado: ${formatMoney(targetWeek, hideValues)} (meta: ${formatMoney(plannedTargetWeek, hideValues)})`
+                : targetWeek > 0
                 ? `${pctWeek.toFixed(0)}% do teto de ${formatMoney(targetWeek, hideValues)}`
                 : 'Sem teto definido ainda'}
             </p>

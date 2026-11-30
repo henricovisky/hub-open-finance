@@ -36,7 +36,7 @@ export function Sidebar() {
         </div>
         <div className="flex flex-col">
           <span className="text-sm font-bold text-text-primary tracking-tight">Hub Financeiro</span>
-          <span className="text-[10px] text-text-muted font-medium">Modo Foco • v2.1</span>
+          <span className="text-[10px] text-text-muted font-medium">Modo Foco • v2.2</span>
         </div>
       </div>
 
@@ -126,7 +126,7 @@ export function Sidebar() {
             <span className="w-2 h-2 rounded-full bg-income inline-block" />
             <span>Open Finance Ativo</span>
           </span>
-          <span className="tabular-nums">v2.1</span>
+          <span className="tabular-nums">v2.2</span>
         </div>
       </div>
     </aside>

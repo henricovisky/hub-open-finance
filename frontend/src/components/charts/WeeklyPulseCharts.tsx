@@ -171,6 +171,11 @@ export function WeeklyFourWeekTrend({
       };
     });
 
+    const maxBarValue = values.reduce((acc, curr) => Math.max(acc, curr.value), 0);
+    const referenceLineValue = weeklyTarget && weeklyTarget > 0 ? weeklyTarget : 0;
+    const computedMax = Math.max(maxBarValue, referenceLineValue);
+    const yAxisMax = computedMax > 0 ? Math.ceil(computedMax * 1.18) : undefined;
+
     return {
       backgroundColor: 'transparent',
       tooltip: {
@@ -194,7 +199,7 @@ export function WeeklyFourWeekTrend({
         axisTick: { show: false },
         axisLabel: { color: textColor, fontSize: 11, fontWeight: 600 },
       },
-      yAxis: { type: 'value', show: false },
+      yAxis: { type: 'value', show: false, max: yAxisMax },
       series: [
         {
           type: 'bar',
@@ -277,6 +282,11 @@ export function MonthlyThreeMonthComparison({
       };
     });
 
+    const maxBarValue = data.reduce((acc, curr) => Math.max(acc, curr.value), 0);
+    const referenceLineValue = threeMonthAvg && threeMonthAvg > 0 ? threeMonthAvg : 0;
+    const computedMax = Math.max(maxBarValue, referenceLineValue);
+    const yAxisMax = computedMax > 0 ? Math.ceil(computedMax * 1.18) : undefined;
+
     return {
       backgroundColor: 'transparent',
       tooltip: {
@@ -302,7 +312,7 @@ export function MonthlyThreeMonthComparison({
         axisTick: { show: false },
         axisLabel: { color: textColor, fontSize: 11, fontWeight: 600 },
       },
-      yAxis: { type: 'value', show: false },
+      yAxis: { type: 'value', show: false, max: yAxisMax },
       series: [
         {
           name: 'Saídas',

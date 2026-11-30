@@ -123,4 +123,53 @@ describe('OverviewPage (Modo Foco Visual v2.1)', () => {
     expect(screen.getByText('No ritmo')).toBeDefined();
     expect(screen.getByText(/Mês mais leve/i)).toBeDefined();
   });
+
+  it('renderiza indicativo de teto limitado pelo saldo quando is_balance_capped for true', async () => {
+    (api.get as any).mockImplementation(async (url: string) => {
+      if (url === '/dashboard/weekly-pulse') {
+        return {
+          as_of: '2026-11-27T12:00:00Z',
+          context_applied: 'HOUSEHOLD',
+          scope: 'day_to_day',
+          period: '2026-11',
+          week_start: '2026-11-23',
+          week_end: '2026-11-29',
+          week_label: '23 nov – 29 nov',
+          days_elapsed_in_week: 5,
+          days_remaining_in_week: 2,
+          spent_this_week: '100.00',
+          weekly_target: '157.51',
+          planned_weekly_target: '300.00',
+          remaining_this_week: '57.51',
+          liquid_balance: '57.51',
+          is_balance_capped: true,
+          pct_of_target: 63.5,
+          target_source: 'budget',
+          status: 'ATTENTION',
+          avg_previous_weeks: '300.00',
+          variation_vs_prev_weeks_pct: null,
+          daily_breakdown: [],
+          recent_weeks: [],
+          top_categories: [],
+          top_transactions: [],
+          story_headline: 'Limitado pelo saldo: você tem R$ 57,51 disponíveis até domingo (meta: R$ 300,00).',
+        };
+      }
+      return [];
+    });
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <OverviewPage />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/Limitado pelo saldo ·/i)).toBeDefined();
+      expect(screen.getByText(/Teto ajustado:/i)).toBeDefined();
+    });
+  });
 });

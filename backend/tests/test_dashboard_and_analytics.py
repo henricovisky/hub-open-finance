@@ -612,3 +612,75 @@ async def test_hermes_briefing_with_yoy_and_recurring_reminders(
     assert Decimal(str(data["same_month_last_year"]["expenses"])) == Decimal("2000.00")
     assert any("Internet Fibra" in r["title"] for r in data["recurring_reminders"])
     assert "Pulso da Semana" in data["compact_markdown"]
+
+
+@pytest.mark.asyncio
+async def test_dashboard_weekly_pulse_capped_by_liquid_balance(
+    async_client: AsyncClient,
+    test_db_session: AsyncSession,
+):
+    """
+    Valida a regra de teto semanal dinâmico limitado pelo saldo real em conta:
+    Quando liquid_balance = 57.51 e planned_weekly_target > 57.51:
+    - remaining_this_week == 57.51
+    - is_balance_capped is True
+    - status == 'ATTENTION'
+    """
+    admin = User(
+        email="admin_capped@example.com",
+        password_hash=hash_password("password123"),
+        name="Admin Capped",
+        role=UserRole.ADMIN,
+        is_active=True,
+    )
+    test_db_session.add(admin)
+    await test_db_session.flush()
+
+    conn = FinancialConnection(
+        owner_user_id=admin.id,
+        pluggy_item_id="item-capped-01",
+        connector_id=1,
+        institution_name="Nubank",
+        status=ConnectionStatus.CONNECTED,
+    )
+    test_db_session.add(conn)
+    await test_db_session.flush()
+
+    acc = Account(
+        connection_id=conn.id,
+        pluggy_account_id="acc-capped-01",
+        name="Nubank C/C",
+        type=AccountType.BANK,
+        current_balance=Decimal("57.51"),
+        owner_context=FinancialContext.HOUSEHOLD,
+        is_active=True,
+    )
+    cat_alimentacao = Category(
+        id=uuid.uuid4(),
+        name="🛒 Alimentação",
+        context=FinancialContext.HOUSEHOLD,
+        is_essential=True,
+        budget_amount=Decimal("1300.00"),
+    )
+    test_db_session.add_all([acc, cat_alimentacao])
+    await test_db_session.commit()
+
+    login_resp = await async_client.post(
+        "/api/v1/auth/login",
+        json={"email": "admin_capped@example.com", "password": "password123"},
+    )
+    token = login_resp.json()["access_token"]
+
+    resp = await async_client.get(
+        "/api/v1/dashboard/weekly-pulse?scope=day_to_day",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+
+    assert Decimal(str(data["liquid_balance"])) == Decimal("57.51")
+    assert Decimal(str(data["planned_weekly_target"])) > Decimal("57.51")
+    assert Decimal(str(data["remaining_this_week"])) == Decimal("57.51")
+    assert data["is_balance_capped"] is True
+    assert data["status"] == "ATTENTION"
+    assert "Limitado pelo saldo" in data["story_headline"]

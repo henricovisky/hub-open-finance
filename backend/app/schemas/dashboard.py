@@ -111,6 +111,9 @@ class WeeklyPulseResponse(BaseModel):
     top_categories: List[WeeklyCategoryDriver]
     top_transactions: List[WeeklyTransactionHighlight]
     story_headline: str
+    liquid_balance: Decimal = Decimal("0.00")
+    planned_weekly_target: Decimal = Decimal("0.00")
+    is_balance_capped: bool = False
 
 
 
