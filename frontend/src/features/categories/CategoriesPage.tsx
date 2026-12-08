@@ -23,15 +23,11 @@ export function CategoriesPage() {
   const [budgetLimit, setBudgetLimit] = useState('');
   const [isEssential, setIsEssential] = useState(true);
 
-  const { data: categories = [], isLoading } = useQuery({
+  const { data: categories = [], isLoading, isError, error } = useQuery({
     queryKey: ['categories-full', context, period],
     queryFn: async () => {
-      try {
-        const res = await api.get<any>('/categories/summary', { context, period });
-        return Array.isArray(res) ? res : (res?.data || []);
-      } catch {
-        return [];
-      }
+      const res = await api.get<any>('/categories/summary', { context, period });
+      return Array.isArray(res) ? res : (res?.data || []);
     },
   });
 
@@ -126,6 +122,12 @@ export function CategoriesPage() {
           </button>
         </div>
       </div>
+
+      {isError && (
+        <div className="p-3 rounded-xl border border-danger/30 bg-danger-bg text-danger text-xs">
+          Não foi possível carregar as categorias: {(error as Error)?.message || 'erro desconhecido'}
+        </div>
+      )}
 
       {/* Gráfico G-05 de Barras com Média Ampliado e Nítido */}
       <ChartCard

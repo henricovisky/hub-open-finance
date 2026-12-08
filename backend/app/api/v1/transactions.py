@@ -4,6 +4,7 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 from app.api.deps import require_user
 from app.api.v1.accounts import get_authorized_account_ids
 from app.core.database import get_db_session
@@ -24,6 +25,7 @@ async def list_transactions(
     context: Optional[FinancialContext] = None,
     account_id: Optional[uuid.UUID] = None,
     transaction_type: Optional[TransactionType] = None,
+    category_id: Optional[uuid.UUID] = None,
     from_date: Optional[date] = None,
     to_date: Optional[date] = None,
     search: Optional[str] = None,
@@ -55,6 +57,8 @@ async def list_transactions(
         base_filter.append(Transaction.context == context)
     if transaction_type:
         base_filter.append(Transaction.type == transaction_type)
+    if category_id:
+        base_filter.append(Transaction.category_id == category_id)
     if from_date:
         base_filter.append(Transaction.date >= from_date)
     if to_date:
@@ -76,6 +80,7 @@ async def list_transactions(
     offset = (page - 1) * page_size
     stmt = (
         select(Transaction)
+        .options(selectinload(Transaction.category), selectinload(Transaction.account))
         .where(*base_filter)
         .order_by(Transaction.date.desc(), Transaction.id.desc())
         .offset(offset)
