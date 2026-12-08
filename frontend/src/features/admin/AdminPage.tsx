@@ -24,6 +24,8 @@ import {
   ArrowRight,
   Eye,
   EyeOff,
+  XCircle,
+  AlertCircle,
 } from 'lucide-react';
 import clsx from 'clsx';
 
@@ -127,6 +129,27 @@ export function AdminPage() {
       queryClient.invalidateQueries({ queryKey: ['transactions'] });
       queryClient.invalidateQueries({ queryKey: ['cash-flow'] });
       queryClient.invalidateQueries({ queryKey: ['wealth'] });
+    },
+  });
+
+  // 4b. Exclusão de Conexão (com confirmação)
+  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const deleteMutation = useMutation({
+    mutationFn: async (connId: string) => {
+      return api.delete(`/connections/${connId}`, { confirm: true });
+    },
+    onSuccess: () => {
+      setDeleteConfirmId(null);
+      queryClient.invalidateQueries({ queryKey: ['admin-connections'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-accounts'] });
+      queryClient.invalidateQueries({ queryKey: ['accounts'] });
+      queryClient.invalidateQueries({ queryKey: ['transactions'] });
+      queryClient.invalidateQueries({ queryKey: ['cash-flow'] });
+      queryClient.invalidateQueries({ queryKey: ['wealth'] });
+    },
+    onError: (err: any) => {
+      setDeleteConfirmId(null);
+      alert(`Erro ao remover conexão: ${err.message || 'Falha na requisição'}`);
     },
   });
 
@@ -416,6 +439,39 @@ export function AdminPage() {
                     <RefreshCw className={clsx('w-3.5 h-3.5', syncMutation.isPending && 'animate-spin')} />
                     <span>Sincronizar</span>
                   </button>
+
+                  {deleteConfirmId === conn.id ? (
+                    <div className="inline-flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => deleteMutation.mutate(conn.id)}
+                        disabled={deleteMutation.isPending}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-danger text-white text-xs font-medium transition-colors disabled:opacity-50"
+                        title="Confirmar exclusão da conexão"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        <span>Confirmar</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteConfirmId(null)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-2 hover:bg-border text-text-secondary hover:text-text-primary text-xs font-medium transition-colors"
+                        title="Cancelar"
+                      >
+                        <span>Cancelar</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setDeleteConfirmId(conn.id)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-2 hover:bg-danger-bg text-text-secondary hover:text-danger text-xs font-medium transition-colors"
+                      title="Remover instituição conectada (exclui vínculo e contas associadas)"
+                    >
+                      <AlertCircle className="w-3.5 h-3.5" />
+                      <span>Remover</span>
+                    </button>
+                  )}
                 </div>
               </div>
             ))}
@@ -576,6 +632,12 @@ export function AdminPage() {
                         </button>
                       </div>
                       <div className="flex items-center gap-3 text-[11px] text-text-muted mt-0.5">
+                        <span className="inline-flex items-center gap-1">
+                          Instituição: <strong className="text-text-secondary font-semibold">
+                            {connections.find((c: any) => c.id === acc.connection_id)?.institution_name || 'Conexão não identificada'}
+                          </strong>
+                        </span>
+                        <span>•</span>
                         <span>
                           Saldo: <strong className="text-text-primary font-semibold">{formatMoney(acc.current_balance ?? 0)}</strong>
                         </span>

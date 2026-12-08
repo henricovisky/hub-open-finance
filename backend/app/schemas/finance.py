@@ -47,6 +47,14 @@ class AccountUpdate(BaseModel):
     is_hidden: Optional[bool] = None
 
 
+class TransactionCategoryResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+    color: Optional[str] = None
+
+
 class TransactionResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -62,6 +70,7 @@ class TransactionResponse(BaseModel):
     status: TransactionStatus
     provider_category: Optional[str] = None
     category_id: Optional[uuid.UUID] = None
+    category: Optional[TransactionCategoryResponse] = None
     context: FinancialContext
     is_internal_transfer: bool
     is_ignored_in_analytics: bool

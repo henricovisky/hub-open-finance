@@ -147,6 +147,7 @@ async def test_reconnect_and_delete_connection(async_client: AsyncClient, create
         # Exclui conexão
         del_resp = await async_client.delete(
             f"/api/v1/connections/{conn_id}",
+            params={"confirm": "true"},
             headers={"Authorization": f"Bearer {admin_token}"},
         )
         assert del_resp.status_code == 200

@@ -33,6 +33,7 @@ export function TransactionsPage() {
 
   const [viewMode, setViewMode] = useState<'list' | 'timeline'>('list');
   const [filterType, setFilterType] = useState('ALL');
+  const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTx, setSelectedTx] = useState<any | null>(null);
   const [batchSelectedIds, setBatchSelectedIds] = useState<string[]>([]);
@@ -43,13 +44,14 @@ export function TransactionsPage() {
 
   // Busca lista de transações
   const { data: txData, isLoading } = useQuery({
-    queryKey: ['transactions', context, filterType, searchQuery],
+    queryKey: ['transactions', context, filterType, categoryFilter, searchQuery],
     queryFn: async () => {
       try {
         const params: any = { context, page_size: 100 };
         if (filterType === 'EXPENSE') params.transaction_type = 'EXPENSE';
         if (filterType === 'INCOME') params.transaction_type = 'INCOME';
         if (filterType === 'UNCATEGORIZED') params.uncategorized_only = true;
+        if (categoryFilter !== 'ALL') params.category_id = categoryFilter;
         if (searchQuery) params.search = searchQuery;
 
         const res = await api.get<any>('/transactions', params);
@@ -181,6 +183,18 @@ export function TransactionsPage() {
           onSelect={setFilterType}
         />
 
+        <select
+          value={categoryFilter}
+          onChange={(e) => setCategoryFilter(e.target.value)}
+          className="bg-surface-2 border border-border rounded-xl px-3 py-2 text-xs text-text-primary"
+          aria-label="Filtrar por categoria"
+        >
+          <option value="ALL">Todas as categorias</option>
+          {categories.map((category: any) => (
+            <option key={category.id} value={category.id}>{category.name}</option>
+          ))}
+        </select>
+
         <div className="relative w-full sm:w-64">
           <Search className="w-4 h-4 text-text-muted absolute left-3 top-2.5" />
           <input
@@ -306,7 +320,7 @@ export function TransactionsPage() {
                           <CategorySelector
                             transactionId={tx.id}
                             currentCategoryId={tx.category_id}
-                            currentCategoryName={tx.category?.name}
+                            currentCategoryName={tx.category?.name || tx.provider_category || 'Sem categoria'}
                             transactionDescription={tx.description}
                           />
                         </td>

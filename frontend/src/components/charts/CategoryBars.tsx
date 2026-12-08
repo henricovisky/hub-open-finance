@@ -64,9 +64,10 @@ export function CategoryBars({ categories, height = '280px' }: CategoryBarsProps
           });
           if (cat.difference_percent !== undefined && cat.difference_percent !== null) {
             const diffSign = cat.difference_percent > 0 ? '+' : '';
-            const diffColor = cat.difference_percent > 15 ? '#ef4444' : '#16a34a';
+            const diffColor = cat.difference_percent > 0 ? '#ef4444' : '#16a34a';
+            const diffLabel = cat.difference_percent > 0 ? 'acima da média' : cat.difference_percent < 0 ? 'abaixo da média' : 'na média';
             html += `<div style="margin-top:4px; font-size:10px; color:${diffColor}; font-weight:600;">
-              Variação vs média: ${diffSign}${cat.difference_percent.toFixed(1)}%
+              ${diffLabel}: ${diffSign}${cat.difference_percent.toFixed(1)}%
             </div>`;
           }
           return html;

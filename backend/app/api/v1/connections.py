@@ -1,12 +1,13 @@
 import uuid
 from typing import List
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import require_admin
 from app.core.database import get_db_session
 from app.core.pluggy import get_pluggy_client
 from app.integrations.pluggy import PluggyClient
+from app.integrations.pluggy.exceptions import PluggyError
 from app.models.connection import SyncTrigger
 from app.models.user import User
 from app.schemas.connection import (
@@ -76,22 +77,46 @@ async def sync_nubank(
     client: PluggyClient = Depends(get_pluggy_client),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """Sincroniza imediatamente o Item Nubank configurado."""
+    """Sincroniza imediatamente o Item Nubank configurado.
+    
+    Prioriza o pluggy_item_id da conexão existente no banco.
+    Se o item não existir mais na Pluggy (404), retorna erro claro pedindo reconexão.
+    """
     from app.core.config import settings
     from app.models.connection import ConnectionStatus, FinancialConnection
+    from app.integrations.pluggy.exceptions import PluggyError
 
-    item_id = settings.PLUGGY_ITEM_NUBANK or "9bbc4ce2-443c-4c34-bb87-bcc5826d6b20"
+    # 1. Tenta encontrar conexão Nubank existente no banco
+    default_item_id = "9bbc4ce2-443c-4c34-bb87-bcc5826d6b20"
+    configured_item_id = settings.PLUGGY_ITEM_NUBANK or default_item_id
 
-    conn_stmt = select(FinancialConnection).where(FinancialConnection.pluggy_item_id == item_id)
+    conn_stmt = select(FinancialConnection).where(
+        FinancialConnection.pluggy_item_id.in_([configured_item_id, default_item_id]),
+        FinancialConnection.deleted_at.is_(None),
+    )
     conn = (await db.execute(conn_stmt)).scalar_one_or_none()
 
+    # 2. Se não existe conexão no banco, tenta criar a partir do item configurado
     if not conn:
-        pluggy_item = await client.items.get(item_id)
+        item_id_to_use = configured_item_id
+        try:
+            pluggy_item = await client.items.get(item_id_to_use)
+        except PluggyError as e:
+            if getattr(e, 'status_code', None) == 404:
+                # Item não existe mais na Pluggy - pede reconexão
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"Item Nubank ({item_id_to_use}) não encontrado na Pluggy. "
+                           f"Verifique se a conexão ainda existe ou reconecte via /connections/connect-token."
+                )
+            raise
+        
         inst_name = pluggy_item.connector.name if pluggy_item.connector else "Nu Pagamentos S.A."
+        connector_id = pluggy_item.connector.id if pluggy_item.connector else None
         conn = FinancialConnection(
             owner_user_id=admin.id,
-            pluggy_item_id=item_id,
-            connector_id=pluggy_item.connector_id,
+            pluggy_item_id=pluggy_item.id,
+            connector_id=connector_id,
             institution_name=inst_name,
             status=ConnectionStatus.CONNECTED,
             raw_status=pluggy_item.status,
@@ -100,6 +125,7 @@ async def sync_nubank(
         await db.commit()
         await db.refresh(conn)
 
+    # 3. Sincroniza a conexão encontrada/criada
     sync_run = await SyncService.sync_connection(
         db=db,
         connection_id=conn.id,
@@ -157,11 +183,17 @@ async def get_connection_detail(
 @router.delete("/{connection_id}", status_code=status.HTTP_200_OK)
 async def delete_connection(
     connection_id: uuid.UUID,
+    confirm: bool = Query(default=False, description="Confirma a remoção da instituição e dos dados vinculados"),
     admin: User = Depends(require_admin),
     client: PluggyClient = Depends(get_pluggy_client),
     db: AsyncSession = Depends(get_db_session),
 ):
     """Desconecta a instituição na Pluggy e marca como removida no banco."""
+    if not confirm:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Confirmação obrigatória: a remoção desvincula a instituição e pode afetar contas e lançamentos vinculados.",
+        )
     await ConnectionService.delete_connection(
         db=db,
         user=admin,
