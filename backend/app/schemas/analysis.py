@@ -47,3 +47,50 @@ class NetWorthResponse(BaseModel):
     net_worth: Decimal
     monthly_series: List[NetWorthMonth]
     notes: List[str]
+
+
+class SavingsMonth(BaseModel):
+    month: str
+    is_partial: bool
+    income: Decimal
+    expenses: Decimal
+    net: Decimal
+    savings_rate_pct: Optional[float]
+
+
+class SavingsRateResponse(BaseModel):
+    reference_date: date
+    months: int
+    series: List[SavingsMonth]
+    average_rate_pct: Optional[float]
+    notes: List[str]
+
+
+class AnalysisAlert(BaseModel):
+    type: str
+    severity: str
+    title: str
+    detail: str
+    reference: Optional[str] = None
+    amount: Optional[Decimal] = None
+
+
+class AlertsResponse(BaseModel):
+    reference_date: date
+    alerts: List[AnalysisAlert]
+    counts_by_type: dict
+
+
+class MonthlyClosingResponse(BaseModel):
+    month: str
+    is_partial: bool
+    income: Decimal
+    expenses: Decimal
+    savings: Decimal
+    savings_rate_pct: Optional[float]
+    net_worth_end: Optional[Decimal]
+    net_worth_change: Optional[Decimal]
+    highlights: List[str]
+    action: str
+    telegram_text: str
+    send_enabled: bool = False
