@@ -107,6 +107,8 @@ class Investment(Base, TimestampMixin):
     rate_type: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     status: Mapped[str] = mapped_column(String(50), default="ACTIVE", nullable=False)
     source_updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Quando true, o sync não sobrescreve a classe de ativo escolhida manualmente.
+    asset_class_locked: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False)
 
     # Relacionamentos
     account = relationship("Account", back_populates="investments")

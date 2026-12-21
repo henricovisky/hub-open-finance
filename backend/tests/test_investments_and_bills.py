@@ -20,7 +20,7 @@ from app.services.sync_service import SyncService, categorize_investment
 
 def test_categorize_investment_heuristic():
     """Valida as regras heurísticas de classificação de ativos em classes macro."""
-    assert categorize_investment("FIXED_INCOME", "CDB", "CDB Banco Inter 120% CDI") == "RENDA_FIXA"
+    assert categorize_investment("FIXED_INCOME", "CDB", "CDB Banco Inter 120% CDI") == "RESERVA_EMERGENCIA"
     assert categorize_investment("FIXED_INCOME", "TESOURO", "Tesouro Selic 2029", "SELIC29") == "RENDA_FIXA"
     assert categorize_investment("EQUITY", "STOCK", "Petrobras PN", "PETR4") == "RENDA_VARIAVEL"
     assert categorize_investment("EQUITY", "STOCK", "Vale do Rio Doce ON", "VALE3") == "RENDA_VARIAVEL"
@@ -157,7 +157,7 @@ async def test_sync_bills_and_investments(test_db_session: AsyncSession):
     cdb = next(i for i in investments if i.code == "CDB-INTER")
     assert cdb.balance == Decimal("30000.00")
     assert cdb.asset_class is not None
-    assert cdb.asset_class.code == "RENDA_FIXA"
+    assert cdb.asset_class.code == "RESERVA_EMERGENCIA"
 
     fii = next(i for i in investments if i.code == "HGLG11")
     assert fii.balance == Decimal("20000.00")
@@ -399,3 +399,163 @@ async def test_sync_fallback_when_bills_and_investments_unavailable(test_db_sess
     assert snapshot.investment_balance == Decimal("0.00")
     assert snapshot.net_worth == Decimal("2500.00")
 
+
+
+@pytest.mark.asyncio
+async def test_grouped_positions_hide_zero_and_keep_ir_history(
+    async_client: AsyncClient,
+    test_db_session: AsyncSession,
+):
+    """Agrupa CDBs do mesmo banco e oculta zerados, mantendo histórico com include_zero."""
+    admin = User(
+        email="admin_positions@example.com",
+        password_hash=hash_password("password123"),
+        name="Admin Positions",
+        role=UserRole.ADMIN,
+        is_active=True,
+    )
+    test_db_session.add(admin)
+    await test_db_session.flush()
+
+    conn = FinancialConnection(
+        owner_user_id=admin.id,
+        pluggy_item_id="item-positions-1",
+        connector_id=1,
+        institution_name="Itaú",
+        status=ConnectionStatus.CONNECTED,
+    )
+    conn2 = FinancialConnection(
+        owner_user_id=admin.id,
+        pluggy_item_id="item-positions-2",
+        connector_id=2,
+        institution_name="Banco X",
+        status=ConnectionStatus.CONNECTED,
+    )
+    test_db_session.add_all([conn, conn2])
+    await test_db_session.flush()
+
+    acc = Account(
+        connection_id=conn.id,
+        pluggy_account_id="acc-pos-1",
+        name="Itaú Investimentos",
+        type=AccountType.INVESTMENT,
+        owner_context=FinancialContext.HOUSEHOLD,
+        is_active=True,
+    )
+    acc2 = Account(
+        connection_id=conn2.id,
+        pluggy_account_id="acc-pos-2",
+        name="Banco X Custódia",
+        type=AccountType.INVESTMENT,
+        owner_context=FinancialContext.HOUSEHOLD,
+        is_active=True,
+    )
+    test_db_session.add_all([acc, acc2])
+    await test_db_session.flush()
+
+    reserva = AssetClass(id=uuid.uuid4(), code="RESERVA_EMERGENCIA", name="Reserva de Emergência")
+    renda_fixa = AssetClass(id=uuid.uuid4(), code="RENDA_FIXA", name="Renda Fixa")
+    test_db_session.add_all([reserva, renda_fixa])
+    await test_db_session.flush()
+
+    positions = [
+        Investment(account_id=acc.id, pluggy_investment_id="cdb-itau-1", name="CDB - ITAU UNIBANCO S.A.", type="FIXED_INCOME", subtype="CDB", balance=Decimal("100.00"), invested_amount=Decimal("90.00"), asset_class_id=reserva.id),
+        Investment(account_id=acc.id, pluggy_investment_id="cdb-itau-2", name="CDB - ITAU UNIBANCO S.A.", type="FIXED_INCOME", subtype="CDB", balance=Decimal("50.00"), invested_amount=Decimal("40.00"), asset_class_id=reserva.id),
+        Investment(account_id=acc.id, pluggy_investment_id="cdb-itau-3", name="CDB - ITAU UNIBANCO S.A.", type="FIXED_INCOME", subtype="CDB", balance=Decimal("0.00"), invested_amount=Decimal("25.00"), asset_class_id=reserva.id),
+        Investment(account_id=acc2.id, pluggy_investment_id="cdb-x-1", name="CDB Banco X", type="FIXED_INCOME", subtype="CDB", balance=Decimal("70.00"), asset_class_id=renda_fixa.id),
+    ]
+    test_db_session.add_all(positions)
+    await test_db_session.commit()
+
+    login = await async_client.post(
+        "/api/v1/auth/login",
+        json={"email": "admin_positions@example.com", "password": "password123"},
+    )
+    assert login.status_code == 200
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+    visible = await async_client.get("/api/v1/investments/positions", headers=headers)
+    assert visible.status_code == 200
+    groups = visible.json()
+    itau = next(g for g in groups if g["institution"] == "Itaú")
+    assert itau["positions_count"] == 2
+    assert Decimal(str(itau["balance"])) == Decimal("150.00")
+    assert Decimal(str(itau["invested_amount"])) == Decimal("130.00")
+    assert itau["asset_class_code"] == "RESERVA_EMERGENCIA"
+
+    with_zero = await async_client.get("/api/v1/investments/positions?include_zero=true", headers=headers)
+    assert with_zero.status_code == 200
+    itau_full = next(g for g in with_zero.json() if g["institution"] == "Itaú")
+    assert itau_full["positions_count"] == 3
+    assert Decimal(str(itau_full["balance"])) == Decimal("150.00")
+
+    filtered = await async_client.get("/api/v1/investments/positions?asset_class=RENDA_FIXA", headers=headers)
+    assert filtered.status_code == 200
+    assert [g["institution"] for g in filtered.json()] == ["Banco X"]
+
+    zero_position = next(p for p in positions if p.pluggy_investment_id == "cdb-itau-3")
+    patch = await async_client.patch(
+        f"/api/v1/investments/{zero_position.id}/asset-class",
+        json={"asset_class_code": "RENDA_FIXA", "locked": True},
+        headers=headers,
+    )
+    assert patch.status_code == 200
+    assert patch.json()["locked"] is True
+    await test_db_session.refresh(zero_position)
+    assert zero_position.asset_class_locked is True
+    assert zero_position.asset_class_id == renda_fixa.id
+
+
+@pytest.mark.asyncio
+async def test_sync_preserves_manual_asset_class_lock(test_db_session: AsyncSession):
+    """O sync não sobrescreve a classe de ativo quando ela foi travada manualmente."""
+    admin = User(
+        email="admin-lock@example.com",
+        password_hash=hash_password("password123"),
+        name="Admin Lock",
+        role=UserRole.ADMIN,
+        is_active=True,
+    )
+    test_db_session.add(admin)
+    await test_db_session.flush()
+
+    conn = FinancialConnection(
+        owner_user_id=admin.id,
+        pluggy_item_id="item-lock-123",
+        connector_id=1,
+        institution_name="Itaú",
+        status=ConnectionStatus.CONNECTED,
+    )
+    test_db_session.add(conn)
+    await test_db_session.commit()
+
+    with respx.mock(base_url="https://api.pluggy.ai", assert_all_called=False) as respx_mock:
+        respx_mock.post("/auth").respond(200, json={"apiKey": "fake-api-key"})
+        respx_mock.get("/items/item-lock-123").respond(200, json={"id": "item-lock-123", "status": "UPDATED"})
+        respx_mock.get("/accounts", params={"itemId": "item-lock-123"}).respond(
+            200,
+            json={"results": [{"id": "acc-lock-1", "name": "Custódia", "type": "INVESTMENT", "balance": 100.0, "currencyCode": "BRL"}]},
+        )
+        respx_mock.get("/v2/transactions", params={"accountId": "acc-lock-1"}).respond(200, json={"results": [], "next": None})
+        respx_mock.get("/investments", params={"itemId": "item-lock-123"}).respond(
+            200,
+            json={"results": [{"id": "inv-tesouro-1", "name": "Tesouro Selic 2029", "type": "FIXED_INCOME", "subtype": "TESOURO", "code": "SELIC29", "balance": 100.0, "amount": 90.0, "currencyCode": "BRL"}]},
+        )
+
+        async with PluggyClient(client_id="dummy", client_secret="dummy") as client:
+            await SyncService.sync_connection(db=test_db_session, connection_id=conn.id, client=client)
+
+        inv = (await test_db_session.execute(select(Investment).options(selectinload(Investment.asset_class)))).scalar_one()
+        assert inv.asset_class.code == "RENDA_FIXA"
+        outros = (await test_db_session.execute(select(AssetClass).where(AssetClass.code == "OUTROS"))).scalar_one()
+        inv.asset_class_id = outros.id
+        inv.asset_class_locked = True
+        await test_db_session.commit()
+
+        async with PluggyClient(client_id="dummy", client_secret="dummy") as client:
+            await SyncService.sync_connection(db=test_db_session, connection_id=conn.id, client=client)
+
+    test_db_session.expire_all()
+    inv = (await test_db_session.execute(select(Investment).options(selectinload(Investment.asset_class)))).scalar_one()
+    assert inv.asset_class.code == "OUTROS"
+    assert inv.asset_class_locked is True

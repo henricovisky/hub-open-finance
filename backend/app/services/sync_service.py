@@ -162,9 +162,14 @@ def categorize_investment(
     if "BDR" in st or "GLOBAL" in st or "BDR" in n or "IVVB11" in c or "IVVB11" in n or "SP500" in n or "S&P" in n or "NASDAQ" in n:
         return "INTERNACIONAL"
 
+    # CDB é tratado como Reserva de Emergência (liquidez diária na maioria dos casos).
+    # A classe é configurável no Hub e a classificação manual é preservada no sync.
+    if st == "CDB" or "CDB" in n:
+        return "RESERVA_EMERGENCIA"
+
     # Renda Fixa
-    rf_subtypes = {"CDB", "LCI", "LCA", "CRI", "CRA", "DEBENTURE", "DEBÊNTURE", "TESOURO", "LC", "FIXED_INCOME"}
-    if st in rf_subtypes or t == "FIXED_INCOME" or any(k in n for k in ["TESOURO", "CDB", "LCI", "LCA", "DEBENTURE", "POUPANÇA"]):
+    rf_subtypes = {"LCI", "LCA", "CRI", "CRA", "DEBENTURE", "DEBÊNTURE", "TESOURO", "LC", "FIXED_INCOME"}
+    if st in rf_subtypes or t == "FIXED_INCOME" or any(k in n for k in ["TESOURO", "LCI", "LCA", "DEBENTURE", "POUPANÇA"]):
         return "RENDA_FIXA"
 
     # Ações / Renda Variável Nacional
@@ -189,6 +194,7 @@ DEFAULT_ASSET_CLASSES = [
     {"code": "CRIPTO", "name": "Criptoativos"},
     {"code": "PREVIDENCIA", "name": "Previdência Privada (PGBL / VGBL)"},
     {"code": "OUTROS", "name": "Outros Ativos / Alternativos"},
+    {"code": "RESERVA_EMERGENCIA", "name": "Reserva de Emergência"},
 ]
 
 
@@ -474,7 +480,8 @@ class SyncService:
                                 local_inv.balance = bal
                                 local_inv.currency = p_inv.currency_code or "BRL"
                                 local_inv.due_date = p_inv.due_date
-                                local_inv.asset_class_id = asset_class_id
+                                if not local_inv.asset_class_locked:
+                                    local_inv.asset_class_id = asset_class_id
                                 local_inv.source_updated_at = now
                                 records_updated += 1
                             else:

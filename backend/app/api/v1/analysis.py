@@ -18,7 +18,7 @@ from app.schemas.analysis import EmergencyReserveResponse, NetWorthMonth, NetWor
 router = APIRouter(prefix="/analysis", tags=["analysis"])
 
 # Classes de ativo tratadas como elegíveis para a reserva (liquidez), por hipótese explícita.
-ELIGIBLE_INVESTMENT_CLASSES = ("RENDA_FIXA",)
+ELIGIBLE_INVESTMENT_CLASSES = ("RENDA_FIXA", "RESERVA_EMERGENCIA")
 BILL_OPEN_STATUSES = ("OPEN", "CLOSED", "OVERDUE")
 
 
@@ -167,7 +167,7 @@ async def get_emergency_reserve(
     notes: List[str] = []
     if include_renda_fixa:
         notes.append(
-            "Renda Fixa foi incluída como elegível por hipótese; o Hub ainda não registra liquidez diária por ativo."
+            "Renda Fixa e Reserva de Emergência foram incluídas como elegíveis por hipótese; o Hub ainda não registra liquidez diária por ativo."
         )
         notes.append(
             "Cripto, ações, FIIs, fundos, previdência e ativos internacionais não entram na reserva."

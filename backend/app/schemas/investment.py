@@ -48,6 +48,36 @@ class InvestmentRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class InvestmentPositionItem(BaseModel):
+    id: uuid.UUID
+    account_name: Optional[str] = None
+    balance: Decimal
+    invested_amount: Optional[Decimal] = None
+    quantity: Optional[Decimal] = None
+    due_date: Optional[datetime] = None
+    rate: Optional[Decimal] = None
+    rate_type: Optional[str] = None
+    status: str = "ACTIVE"
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class GroupedInvestmentPosition(BaseModel):
+    name: str
+    institution: str
+    asset_class_code: Optional[str] = None
+    asset_class_name: Optional[str] = None
+    balance: Decimal
+    invested_amount: Decimal
+    positions_count: int
+    positions: List[InvestmentPositionItem]
+
+
+class InvestmentAssetClassUpdate(BaseModel):
+    asset_class_code: str
+    locked: bool = True
+
+
 class AssetAllocationItem(BaseModel):
     asset_class_code: str
     asset_class_name: str
