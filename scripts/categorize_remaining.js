@@ -1,11 +1,14 @@
 /**
- * Script para categorizar todas as transações remanescentes no Actual Budget.
+ * Script legado para categorizar todas as transações remanescentes no Actual Budget.
+ * Cria grupos e categorias complementares, registra regras de pré-processamento e aplica
+ * heurísticas para transferências Pix de pessoa física.
  */
 
 const actual = require('@actual-app/api');
 const path = require('path');
 const fs = require('fs');
 
+// Estrutura complementar de grupos e categorias a serem criadas caso ainda não existam
 const NEW_CATEGORY_STRUCTURE = [
   {
     group: 'Educação',
@@ -51,6 +54,7 @@ const NEW_CATEGORY_STRUCTURE = [
   },
 ];
 
+// Lista estendida de padrões de descrição mapeados para categorias alvo
 const EXTENDED_RULES = [
   // Educação
   { pattern: 'Gran Educacao', category: 'Cursos e Estudos' },
@@ -183,6 +187,10 @@ const EXTENDED_RULES = [
   { pattern: 'NU PAGAMENTOS', category: 'Pagamento de Fatura de Cartão' },
 ];
 
+/**
+ * Conecta ao servidor local do Actual Budget, cria categorias/regras complementares,
+ * categoriza transações pendentes e sincroniza as alterações.
+ */
 async function run() {
   const tmpDir = path.join(__dirname, 'tmp_api_data');
   if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir);

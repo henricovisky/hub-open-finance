@@ -1,3 +1,9 @@
+/**
+ * @file cashflow.ts
+ * @description Fixture com série temporal simulada de fluxo de caixa (G-01) e metadados de sincronização para testes e MSW.
+ */
+
+/** Resposta simulada do endpoint /api/v1/cashflow/series. */
 export const mockCashflowSeries = {
   data: {
     currency: 'BRL',

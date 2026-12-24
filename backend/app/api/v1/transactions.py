@@ -1,3 +1,11 @@
+"""
+Rotas de listagem, detalhamento e atualização de transações (`/api/v1/transactions`).
+
+Suporta paginação, busca textual, filtros por contexto/conta/categoria/período,
+aplicação em massa para descrições semelhantes (`apply_to_similar`) e edição em
+lote (`PATCH /bulk`) respeitando a permissão `can_categorize`.
+"""
+
 import uuid
 from datetime import date
 from typing import List, Optional
@@ -41,6 +49,7 @@ async def list_transactions(
     """
     authorized_ids = await get_authorized_account_ids(db, current_user)
 
+    # Bloqueia consulta direta a uma conta específica não autorizada para o membro
     if account_id:
         if authorized_ids is not None and account_id not in authorized_ids:
             return TransactionListResponse(results=[], total=0, page=page, page_size=page_size)
@@ -178,6 +187,8 @@ async def update_transaction(
 from pydantic import BaseModel
 
 class BulkTransactionUpdate(BaseModel):
+    """Payload de entrada para atualização em lote de transações."""
+
     transaction_ids: List[uuid.UUID]
     category_id: Optional[uuid.UUID] = None
     context: Optional[FinancialContext] = None
@@ -212,6 +223,7 @@ async def bulk_update_transactions(
     else:
         allowed_acc_ids = None
 
+    # Pula silenciosamente transações de contas sem permissão can_categorize
     updated_count = 0
     for tx in txs:
         if allowed_acc_ids is not None and tx.account_id not in allowed_acc_ids:

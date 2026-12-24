@@ -1,3 +1,7 @@
+"""
+Testes de autenticação, emissão e rotação de tokens JWT/Refresh, logout e controle de acesso RBAC.
+"""
+
 import pytest
 from httpx import AsyncClient
 
@@ -19,7 +23,7 @@ async def test_login_success(async_client: AsyncClient, create_test_users):
     assert data["token_type"] == "bearer"
     assert data["expires_in_seconds"] == 900  # 15 min
 
-    # Valida cookies HttpOnly
+    # Valida cookies HttpOnly enviados na resposta
     assert "access_token" in response.cookies
     assert "refresh_token" in response.cookies
 
@@ -69,6 +73,7 @@ async def test_get_me_authenticated(async_client: AsyncClient, create_test_users
 @pytest.mark.asyncio
 async def test_get_me_unauthenticated(async_client: AsyncClient):
     """Testa rota /auth/me sem autenticação (retorna 401)."""
+    # Remove eventuais cookies residuais antes de testar acesso anônimo
     async_client.cookies.clear()
     response = await async_client.get("/api/v1/auth/me")
     assert response.status_code == 401
@@ -83,7 +88,7 @@ async def test_refresh_token_rotation(async_client: AsyncClient, create_test_use
     )
     old_refresh = login_resp.json()["refresh_token"]
 
-    # 1. Rotaciona com sucesso
+    # 1. Rotaciona com sucesso gerando um novo refresh token
     refresh_resp = await async_client.post(
         "/api/v1/auth/refresh",
         json={"refresh_token": old_refresh},
@@ -93,7 +98,7 @@ async def test_refresh_token_rotation(async_client: AsyncClient, create_test_use
     new_refresh = new_data["refresh_token"]
     assert new_refresh != old_refresh
 
-    # 2. Tentar reutilizar o token antigo deve falhar (401)
+    # 2. Tentar reutilizar o token antigo deve falhar (401) para prevenir replay
     reuse_resp = await async_client.post(
         "/api/v1/auth/refresh",
         json={"refresh_token": old_refresh},

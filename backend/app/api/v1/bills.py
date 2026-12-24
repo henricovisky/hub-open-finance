@@ -1,3 +1,10 @@
+"""
+Rotas de consulta de faturas de cartão de crédito (`/api/v1/bills`).
+
+Permite listar e inspecionar faturas por conta e status, aplicando isolamento
+RBAC para usuários do perfil MEMBER via `AccountPermission.can_view`.
+"""
+
 import uuid
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -30,6 +37,7 @@ async def list_bills(
     stmt = select(Bill).join(Account).options(selectinload(Bill.account)).order_by(Bill.due_date.desc())
 
     if current_user.role != UserRole.ADMIN:
+        # Subconsulta restringe faturas às contas explicitamente liberadas ao membro
         allowed_subquery = (
             select(AccountPermission.account_id)
             .where(
@@ -42,6 +50,7 @@ async def list_bills(
     if account_id:
         stmt = stmt.where(Bill.account_id == account_id)
     if bill_status:
+        # Normaliza status em maiúsculas para coincidir com valores persistidos (OPEN/CLOSED/PAID)
         stmt = stmt.where(Bill.status == bill_status.upper())
 
     result = await db.execute(stmt)
@@ -83,6 +92,7 @@ async def get_bill(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Fatura não encontrada.")
 
     if current_user.role != UserRole.ADMIN:
+        # Verifica permissão de visualização específica para a conta dona da fatura
         perm_stmt = select(AccountPermission).where(
             AccountPermission.user_id == current_user.id,
             AccountPermission.account_id == bill.account_id,

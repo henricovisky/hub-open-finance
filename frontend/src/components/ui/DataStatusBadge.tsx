@@ -1,6 +1,11 @@
+/**
+ * @file DataStatusBadge.tsx
+ * @description Badge indicador da atualidade e disponibilidade dos dados exibidos (Sincronizado, Desatualizado ou Indisponível).
+ */
 import { CheckCircle2, Clock, AlertTriangle } from 'lucide-react';
 import clsx from 'clsx';
 
+/** Props do badge de status dos dados. */
 interface DataStatusBadgeProps {
   asOf?: string | null;
   isStale?: boolean;
@@ -8,6 +13,9 @@ interface DataStatusBadgeProps {
   className?: string;
 }
 
+/**
+ * Renderiza o selo correspondente ao estado de sincronização retornado pelos metadados da API.
+ */
 export function DataStatusBadge({ asOf, isStale, availability, className }: DataStatusBadgeProps) {
   if (availability === 'UNAVAILABLE') {
     return (

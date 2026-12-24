@@ -1,9 +1,19 @@
+"""
+Subcliente da API Pluggy para gerenciamento de Items (`/items`).
+
+Um Item representa o vínculo autenticado com uma instituição financeira; este
+cliente permite consultar, listar, criar (Sandbox) e remover conexões.
+"""
+
 from typing import Any, Dict, List, Optional
 from app.integrations.pluggy.schemas import PluggyItem, PluggyPage
 
 
 class ItemsClient:
+    """Cliente de recursos de Items (vínculos institucionais) na API Pluggy."""
+
     def __init__(self, request_fn):
+        """Inicializa o subcliente recebendo a função `request` autenticada do `PluggyClient`."""
         self._request = request_fn
 
     async def get(self, item_id: str) -> PluggyItem:

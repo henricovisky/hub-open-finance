@@ -27,6 +27,7 @@ from app.core.database import engine, async_session_factory
 from app.core.init_db import init_db
 from app.models.base import Base
 
+# Lista de referência das tabelas gerenciadas pela aplicação
 TABLES_TO_CLEAR = [
     "wealth_snapshot_items",
     "wealth_snapshots",
@@ -56,6 +57,7 @@ TABLES_TO_CLEAR = [
 
 
 async def reset_database():
+    """Remove todas as tabelas do banco, recria o schema via init_db() e verifica a contagem pós-limpeza."""
     print("=== INICIANDO LIMPEZA TOTAL DO BANCO DE DADOS ===")
 
     # Se for SQLite, podemos remover as tabelas via drop_all

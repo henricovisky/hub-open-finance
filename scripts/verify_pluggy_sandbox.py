@@ -51,6 +51,7 @@ def load_credentials():
 
 
 async def verify_sandbox():
+    """Executa autenticação, listagem de conectores Sandbox e emissão de Connect Token na Pluggy."""
     client_id, client_secret = load_credentials()
 
     if not client_id or not client_secret:

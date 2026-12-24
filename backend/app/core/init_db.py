@@ -1,3 +1,11 @@
+"""
+Inicialização idempotente do esquema e dos dados estruturais mínimos do banco.
+
+Cria tabelas ausentes no startup e garante a presença de usuários base (Admin/Member),
+classes macro de ativos patrimoniais e categorias padrão alinhadas à planilha de
+orçamento doméstico, sem inserir transações ou saldos fictícios.
+"""
+
 import logging
 import uuid
 from decimal import Decimal
@@ -6,13 +14,14 @@ from sqlalchemy import select
 from app.core.database import engine, async_session_factory
 from app.core.security import hash_password
 from app.models.base import Base, UserRole, FinancialContext
-import app.models  # Garante registro de todas as tabelas
+import app.models  # Garante registro de todas as tabelas no Base.metadata
 from app.models.user import User
 from app.models.investment import AssetClass
 from app.models.finance import Category
 
 logger = logging.getLogger(__name__)
 
+# Taxonomia padrão de classes de ativos para classificação automática e alocação patrimonial
 DEFAULT_ASSET_CLASSES = [
     {"code": "RENDA_FIXA", "name": "Renda Fixa (CDB, LCI, LCA, Tesouro Direto, Debêntures)"},
     {"code": "RENDA_VARIAVEL", "name": "Ações e ETFs Nacionais"},
@@ -24,6 +33,7 @@ DEFAULT_ASSET_CLASSES = [
     {"code": "OUTROS", "name": "Outros Ativos / Alternativos"},
 ]
 
+# Categorias iniciais baseadas na planilha Orçamento 2026 (essenciais, não essenciais e entradas)
 DEFAULT_SPREADSHEET_CATEGORIES = [
     # Despesas Essenciais (Planilha Orçamento 2026)
     {
@@ -133,14 +143,20 @@ async def init_db() -> None:
     as tabelas estruturais essenciais (tabelas, usuários admin, classes de ativos
     e categorias baseadas na planilha Google Sheets pessoal do usuário).
     Nenhum dado financeiro simulado ou falso é inserido.
+
+    Efeitos colaterais:
+        - Executa `Base.metadata.create_all` de forma idempotente.
+        - Cria usuários iniciais ADMIN/MEMBER caso ainda não existam por papel (`role`).
+        - Cria `AssetClass` padrão quando a tabela está vazia.
+        - Cria ou sincroniza `budget_amount`, `is_essential` e `included_items` das categorias base.
     """
-    # 1. Cria todas as tabelas se não existirem
+    # 1. Cria todas as tabelas declaradas caso ainda não existam no banco
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
 
-    # 2. Inicializa dados estruturais
+    # 2. Inicializa dados estruturais em uma única transação atômica
     async with async_session_factory() as session:
-        # Usuário Admin
+        # Usuário Admin inicial (verificado por role para suportar troca de e-mail posterior)
         admin_stmt = select(User).where(User.role == UserRole.ADMIN)
         admin_result = await session.execute(admin_stmt)
         if not admin_result.scalars().first():
@@ -154,7 +170,7 @@ async def init_db() -> None:
             session.add(admin_user)
             logger.info("Usuário inicial ADMIN criado: admin@exemplo.com")
 
-        # Usuário Member
+        # Usuário Member inicial com acesso restrito ao contexto familiar
         member_stmt = select(User).where(User.role == UserRole.MEMBER)
         member_result = await session.execute(member_stmt)
         if not member_result.scalars().first():
@@ -168,7 +184,7 @@ async def init_db() -> None:
             session.add(member_user)
             logger.info("Usuário inicial MEMBER criado: membro@exemplo.com")
 
-        # Classes de Ativos Padrão
+        # Classes de Ativos Padrão (inseridas apenas na primeira inicialização)
         ac_stmt = select(AssetClass)
         ac_result = await session.execute(ac_stmt)
         if not ac_result.scalars().first():
@@ -182,7 +198,7 @@ async def init_db() -> None:
                 session.add(asset_class)
             logger.info("Classes de ativos padrão inicializadas.")
 
-        # Categorias da Planilha Orçamento 2026
+        # Categorias da Planilha Orçamento 2026: cria ausentes e atualiza metas padrão nas existentes
         cat_stmt = select(Category)
         cat_result = await session.execute(cat_stmt)
         existing_cats = {c.name: c for c in cat_result.scalars().all()}

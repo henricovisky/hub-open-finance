@@ -1,3 +1,10 @@
+"""
+Rotas de consulta de investimentos e alocação de carteira (`/api/v1/investments`).
+
+Expõe posições em custódia, distribuição percentual por classe de ativos
+(gráfico G-16) e detalhe individual respeitando o isolamento RBAC por conta.
+"""
+
 import uuid
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -114,6 +121,7 @@ async def get_portfolio_allocation(
     result = await db.execute(stmt)
     investments = result.scalars().all()
 
+    # Agrega saldos por nome da classe macro (ou tipo bruto caso ainda não classificado)
     class_totals: dict[str, float] = {}
     total_val = 0.0
 

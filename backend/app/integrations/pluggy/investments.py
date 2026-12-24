@@ -1,9 +1,19 @@
+"""
+Subcliente da API Pluggy para consulta de investimentos (`/investments`).
+
+Disponibiliza listagem de posições por `itemId`, leitura detalhada por
+identificador de ativo e listagem de movimentações da posição.
+"""
+
 from typing import Any, Dict, List, Optional
 from app.integrations.pluggy.schemas import PluggyInvestment, PluggyPage
 
 
 class InvestmentsClient:
+    """Cliente de recursos de posições e movimentações de investimentos na Pluggy."""
+
     def __init__(self, request_fn):
+        """Inicializa o subcliente recebendo a função `request` autenticada do `PluggyClient`."""
         self._request = request_fn
 
     async def list(self, item_id: Optional[str] = None) -> List[PluggyInvestment]:

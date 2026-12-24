@@ -1,9 +1,14 @@
+/**
+ * @file CalendarMonth.tsx
+ * @description Calendário mensal interativo para visualização de vencimentos, fechamentos de fatura, recorrências e receitas esperadas.
+ */
 import { useState, useMemo } from 'react';
 import { ChevronLeft, ChevronRight, AlertCircle, FileText, CalendarCheck } from 'lucide-react';
 import { formatMoney } from '@/lib/format';
 import { useTheme } from '@/app/providers/ThemeProvider';
 import clsx from 'clsx';
 
+/** Evento financeiro mapeado para exibição em uma data específica do calendário. */
 export interface CalendarEvent {
   id: string;
   date: string; // YYYY-MM-DD
@@ -12,12 +17,17 @@ export interface CalendarEvent {
   type: 'BILL_DUE' | 'BILL_CLOSING' | 'RECURRING' | 'INSTALLMENT' | 'INCOME_EXPECTED';
 }
 
+/** Props do componente CalendarMonth. */
 interface CalendarMonthProps {
   events: CalendarEvent[];
   initialMonth?: string; // YYYY-MM
   className?: string;
 }
 
+/**
+ * Renderiza a grade mensal de dias com marcadores coloridos por tipo de compromisso
+ * e painel de detalhes ao selecionar um dia.
+ */
 export function CalendarMonth({ events, initialMonth, className }: CalendarMonthProps) {
   const { hideValues } = useTheme();
   const [currentDate, setCurrentDate] = useState(() => {
@@ -34,21 +44,21 @@ export function CalendarMonth({ events, initialMonth, className }: CalendarMonth
 
   const monthLabel = currentDate.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
 
-  // Dias da semana
+  // Rótulos dos dias da semana iniciando no domingo
   const weekDays = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 
-  // Gera a matriz de dias do mês
+  // Gera a matriz de células do mês (incluindo espaços vazios de alinhamento inicial)
   const calendarDays = useMemo(() => {
     const firstDayIndex = new Date(year, month, 1).getDay();
     const lastDate = new Date(year, month + 1, 0).getDate();
     const days: Array<{ dayNumber: number; dateStr: string; isCurrentMonth: boolean }> = [];
 
-    // Preenche dias vazios antes do dia 1
+    // Preenche dias vazios antes do dia 1 para alinhar ao dia da semana correto
     for (let i = 0; i < firstDayIndex; i++) {
       days.push({ dayNumber: 0, dateStr: '', isCurrentMonth: false });
     }
 
-    // Dias do mês corrente
+    // Preenche os dias válidos do mês corrente no formato YYYY-MM-DD
     for (let d = 1; d <= lastDate; d++) {
       const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
       days.push({ dayNumber: d, dateStr, isCurrentMonth: true });
@@ -57,7 +67,7 @@ export function CalendarMonth({ events, initialMonth, className }: CalendarMonth
     return days;
   }, [year, month]);
 
-  // Mapa de eventos por data
+  // Agrupa eventos em um Map indexado por data (YYYY-MM-DD) para consulta O(1)
   const eventsByDate = useMemo(() => {
     const map = new Map<string, CalendarEvent[]>();
     events.forEach((ev) => {

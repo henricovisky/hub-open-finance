@@ -1,3 +1,10 @@
+"""
+Modelos ORM para faturas de cartão (`Bill`), carteira de investimentos e snapshots patrimoniais.
+
+Agrupa entidades de passivos de cartão, custódia e movimentação de ativos financeiros,
+taxonomia `AssetClass` e séries históricas diárias (`WealthSnapshot` e `WealthSnapshotItem`).
+"""
+
 import enum
 import uuid
 from datetime import date, datetime, timezone
@@ -10,6 +17,7 @@ from app.models.base import Base, FinancialContext, TimestampMixin
 
 
 class BillStatus(str, enum.Enum):
+    """Estados possíveis de uma fatura de cartão de crédito."""
     OPEN = "OPEN"
     CLOSED = "CLOSED"
     PAID = "PAID"
@@ -18,7 +26,11 @@ class BillStatus(str, enum.Enum):
 
 
 class Bill(Base, TimestampMixin):
-    """Fatura de cartão de crédito vinculada a uma conta ou cartão."""
+    """
+    Fatura de cartão de crédito vinculada a uma conta ou cartão.
+
+    Índices: `card_id`, `account_id`, `pluggy_bill_id` (unique), `due_date` e `status`.
+    """
     __tablename__ = "bills"
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -46,13 +58,17 @@ class Bill(Base, TimestampMixin):
     minimum_payment_amount: Mapped[Optional[Decimal]] = mapped_column(Numeric(18, 2), nullable=True)
     status: Mapped[str] = mapped_column(String(50), default="OPEN", nullable=False, index=True)
 
-    # Relacionamentos
+    # Relacionamentos com a conta de cartão e metadados opcionais do cartão
     account = relationship("Account", back_populates="bills")
     card = relationship("Card", back_populates="bills")
 
 
 class AssetClass(Base):
-    """Classes macro de alocação de ativos patrimoniais."""
+    """
+    Classes macro de alocação de ativos patrimoniais.
+
+    Exemplos: `RENDA_FIXA`, `RENDA_VARIAVEL`, `FII`, `CRIPTO`, `OUTROS`.
+    """
     __tablename__ = "asset_classes"
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -68,11 +84,19 @@ class AssetClass(Base):
         nullable=False,
     )
 
+    # Posições de investimento associadas a esta classe
     investments: Mapped[List["Investment"]] = relationship("Investment", back_populates="asset_class")
 
 
 class Investment(Base, TimestampMixin):
-    """Posição individual de custódia de investimento."""
+    """
+    Posição individual de custódia de investimento.
+
+    Precisões decimais:
+        - `balance` e `invested_amount`: `Numeric(18, 2)` para valores monetários.
+        - `quantity` e `value` (preço unitário): `Numeric(18, 4)` para suportar frações.
+        - `rate`: `Numeric(10, 4)` para taxas percentuais (ex.: % do CDI).
+    """
     __tablename__ = "investments"
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -108,7 +132,7 @@ class Investment(Base, TimestampMixin):
     status: Mapped[str] = mapped_column(String(50), default="ACTIVE", nullable=False)
     source_updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
-    # Relacionamentos
+    # Relacionamentos com conta, classe de ativo e histórico de movimentações
     account = relationship("Account", back_populates="investments")
     asset_class = relationship("AssetClass", back_populates="investments")
     transactions: Mapped[List["InvestmentTransaction"]] = relationship(
@@ -119,7 +143,7 @@ class Investment(Base, TimestampMixin):
 
 
 class InvestmentTransaction(Base):
-    """Operação / movimentação em posição de custódia."""
+    """Operação / movimentação em posição de custódia (aplicação, resgate, provento)."""
     __tablename__ = "investment_transactions"
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -145,11 +169,17 @@ class InvestmentTransaction(Base):
         nullable=False,
     )
 
+    # Relacionamento reverso com a posição de custódia
     investment = relationship("Investment", back_populates="transactions")
 
 
 class WealthSnapshot(Base):
-    """Fotografia diária consolidada do patrimônio líquido familiar e individual."""
+    """
+    Fotografia diária consolidada do patrimônio líquido familiar e individual.
+
+    Invariante: `snapshot_date` possui índice único para garantir no máximo um
+    registro consolidado por dia civil (atualizado por upsert diário).
+    """
     __tablename__ = "wealth_snapshots"
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -170,6 +200,7 @@ class WealthSnapshot(Base):
         nullable=False,
     )
 
+    # Detalhamento da alocação por classe de ativo neste snapshot
     items: Mapped[List["WealthSnapshotItem"]] = relationship(
         "WealthSnapshotItem",
         back_populates="snapshot",
@@ -202,4 +233,5 @@ class WealthSnapshotItem(Base):
     balance: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
     percentage: Mapped[Decimal] = mapped_column(Numeric(6, 2), nullable=False)
 
+    # Relacionamento reverso com o snapshot diário pai
     snapshot = relationship("WealthSnapshot", back_populates="items")

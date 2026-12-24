@@ -1,7 +1,16 @@
+/**
+ * Script legado de diagnóstico para listar e agrupar transações ainda sem categoria
+ * no servidor local do Actual Budget, ordenadas por frequência de ocorrência.
+ */
+
 const actual = require('@actual-app/api');
 const path = require('path');
 const fs = require('fs');
 
+/**
+ * Conecta ao Actual Budget, coleta transações sem categoria em todas as contas
+ * e imprime um resumo agrupado por descrição/favorecido.
+ */
 async function run() {
   const tmpDir = path.join(__dirname, 'tmp_api_data');
   if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir);
@@ -36,7 +45,7 @@ async function run() {
 
   console.log(`Total uncategorized: ${uncategorized.length}`);
   
-  // Group by description/notes/imported_payee
+  // Agrupa transações sem categoria por descrição, notes ou imported_payee
   const map = new Map();
   for (const tx of uncategorized) {
     const desc = (tx.imported_payee || tx.notes || 'Sem Descrição').trim();
@@ -49,7 +58,7 @@ async function run() {
     if (entry.examples.length < 2) entry.examples.push(tx);
   }
 
-  // Sort by count descending
+  // Ordena grupos em ordem decrescente de quantidade de ocorrências
   const sorted = Array.from(map.entries()).sort((a, b) => b[1].count - a[1].count);
   for (const [desc, data] of sorted) {
     console.log(`${data.count}x | Total: R$ ${data.total.toFixed(2)} | "${desc}" | Ex: ${data.examples[0].account}`);

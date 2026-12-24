@@ -1,3 +1,7 @@
+/**
+ * @file FlowChart.tsx
+ * @description Gráfico interativo de Fluxo de Caixa (G-01) com alternância entre curva de saldo acumulado e barras diárias de entradas/saídas.
+ */
 import { useState, useMemo } from 'react';
 import { BaseChart } from './BaseChart';
 import { formatCompactMoney, formatMoney } from '@/lib/format';
@@ -5,6 +9,7 @@ import { useTheme } from '@/app/providers/ThemeProvider';
 import clsx from 'clsx';
 import { TrendingUp, BarChart2 } from 'lucide-react';
 
+/** Ponto temporal retornado pela API de séries de fluxo de caixa. */
 export interface CashflowPoint {
   date: string;
   income: string | number;
@@ -14,6 +19,7 @@ export interface CashflowPoint {
   certainty?: 'CONFIRMED' | 'ESTIMATED';
 }
 
+/** Props do componente FlowChart. */
 interface FlowChartProps {
   points: CashflowPoint[];
   height?: string | number;
@@ -21,6 +27,10 @@ interface FlowChartProps {
   showModeToggle?: boolean;
 }
 
+/**
+ * Calcula séries acumuladas e diárias a partir dos pontos brutos e renderiza
+ * o gráfico ECharts correspondente com tooltip contextual e suporte ao modo privacidade.
+ */
 export function FlowChart({
   points,
   height = '260px',
@@ -30,6 +40,7 @@ export function FlowChart({
   const { resolvedTheme, hideValues } = useTheme();
   const [mode, setMode] = useState<'cumulative' | 'daily'>(defaultMode);
 
+  // Calcula séries acumuladas/diárias e gera a configuração completa do ECharts
   const options = useMemo(() => {
     const MONTHS = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
     const FULL_MONTHS = [
@@ -37,6 +48,7 @@ export function FlowChart({
       'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
     ];
 
+    // Formata rótulos de eixo X suportando granularidade mensal (YYYY-MM) ou diária (YYYY-MM-DD)
     const dates = points.map((p) => {
       const parts = p.date.split('-');
       if (parts.length === 2) {
@@ -60,6 +72,7 @@ export function FlowChart({
     const dailyExpenseData: number[] = [];
     const dailyNetData: number[] = [];
 
+    // Acumula entradas, saídas e saldo líquido progressivamente ao longo do período
     points.forEach((p) => {
       const inc = typeof p.income === 'string' ? parseFloat(p.income) : Number(p.income) || 0;
       const exp = typeof p.expenses === 'string' ? parseFloat(p.expenses) : Number(p.expenses) || 0;
@@ -214,7 +227,7 @@ export function FlowChart({
       };
     }
 
-    // 2. VISÃO DIÁRIA CLÁSSICA (Barras de entradas/saídas por dia)
+    // 2. VISÃO DIÁRIA CLÁSSICA (Barras de entradas/saídas por dia + linha de líquido)
     return {
       backgroundColor: 'transparent',
       tooltip: {

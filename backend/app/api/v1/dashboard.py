@@ -1,3 +1,11 @@
+"""
+Rotas principais do painel e do briefing consolidado (`/api/v1/dashboard`).
+
+Entrega os indicadores de visão geral (overview), Pulso Semanal (ritmo de gastos
+variáveis limitado pelo saldo real em conta), série de fluxo de caixa, gastos
+por categoria com comparação histórica e briefing unificado para o agente Hermes.
+"""
+
 import re
 import uuid
 from calendar import monthrange
@@ -58,6 +66,7 @@ PT_MONTHS_SHORT = [
 
 
 def _parse_period(period: Optional[str], now: datetime) -> tuple[int, int]:
+    """Extrai `(ano, mês)` de uma string `YYYY-MM`, usando a data atual como fallback."""
     if period and isinstance(period, str) and len(period.split("-")) == 2:
         try:
             y, m = map(int, period.split("-"))
@@ -69,6 +78,7 @@ def _parse_period(period: Optional[str], now: datetime) -> tuple[int, int]:
 
 
 def _is_fixed_category(cat_name: Optional[str]) -> bool:
+    """Identifica se o nome da categoria corresponde a despesas fixas mensais."""
     if not cat_name:
         return False
     lowered = cat_name.lower()
@@ -103,6 +113,7 @@ def _parse_exclusions(
     exclude_types_str: Optional[str],
     exclude_ids_str: Optional[str],
 ) -> tuple[set[str], set[uuid.UUID]]:
+    """Converte listas CSV de tipos e UUIDs de contas a excluir dos cálculos do painel."""
     types = set()
     if exclude_types_str:
         for t in exclude_types_str.split(","):
@@ -127,6 +138,7 @@ async def _get_scoped_account_ids(
     exclude_types: Optional[str] = None,
     exclude_ids: Optional[str] = None,
 ) -> Optional[List[uuid.UUID]]:
+    """Resolve os IDs de contas efetivos combinando permissões RBAC e exclusões temporárias de UI."""
     base_ids = await get_authorized_account_ids(db, user)
     ex_types, ex_ids = _parse_exclusions(exclude_types, exclude_ids)
     if not ex_types and not ex_ids:
@@ -871,6 +883,7 @@ def _normalize_recurring_key(description: str) -> str:
 
 
 def _fmt_brl(val: Decimal) -> str:
+    """Formata um valor decimal absoluto no padrão monetário brasileiro (`R$ 1.234,56`)."""
     s = f"{abs(val):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
     return f"R$ {s}"
 

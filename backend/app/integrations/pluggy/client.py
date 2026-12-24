@@ -1,3 +1,12 @@
+"""
+Cliente HTTP assíncrono principal para a API da Pluggy.
+
+Agrega subclientes por domínio (`items`, `accounts`, `transactions`, `bills`,
+`investments`, `connect`), gerencia ciclo de vida do `httpx.AsyncClient` e
+aplica políticas de retry, backoff exponencial com jitter, rate-limit (429) e
+renovação transparente de API Key em respostas 401.
+"""
+
 import asyncio
 import logging
 import random
@@ -69,12 +78,15 @@ class PluggyClient:
         self.connect = ConnectClient(self.request)
 
     async def __aenter__(self):
+        """Permite uso do cliente como context manager assíncrono (`async with`)."""
         return self
 
     async def __aexit__(self, exc_type, exc_val, exc_tb):
+        """Encerra o cliente HTTP interno ao sair do bloco `async with`."""
         await self.close()
 
     async def close(self):
+        """Fecha o `httpx.AsyncClient` caso tenha sido criado pelo próprio `PluggyClient`."""
         if self._owns_client and not self._client.is_closed:
             await self._client.aclose()
 
@@ -115,6 +127,7 @@ class PluggyClient:
         except httpx.TimeoutException as exc:
             duration_ms = int((time.time() - start_time) * 1000)
             logger.warning("Pluggy timeout: %s (%dms)", log_endpoint, duration_ms)
+            # Apenas requisições idempotentes (GET) sofrem retry automático em caso de timeout
             if method.upper() == "GET" and attempt < self.max_retries:
                 await self._backoff_sleep(attempt)
                 return await self.request(method, path, params, json, retry_on_401, attempt + 1)
@@ -144,6 +157,7 @@ class PluggyClient:
             raise PluggyNotFoundError(f"Recurso não encontrado na Pluggy: {log_endpoint}", status_code=404)
 
         if resp.status_code == 429:
+            # Respeita Retry-After curto (<= 5s); valores maiores falham rápido para não travar a requisição
             retry_after_header = resp.headers.get("Retry-After")
             retry_after = float(retry_after_header) if retry_after_header and retry_after_header.isdigit() else 2.0
             logger.warning("Pluggy 429 Rate Limit atingido em %s. Retry-After: %s s", log_endpoint, retry_after)

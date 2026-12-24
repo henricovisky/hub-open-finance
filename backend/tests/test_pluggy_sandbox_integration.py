@@ -1,3 +1,9 @@
+"""
+Teste de integração ao vivo contra o ambiente Sandbox da Pluggy.
+Requer credenciais válidas no ambiente, em backend/.env ou em secret.txt;
+caso contrário o teste é ignorado automaticamente via pytest.skip.
+"""
+
 import os
 from pathlib import Path
 import pytest
@@ -6,9 +12,11 @@ from app.integrations.pluggy.exceptions import PluggyNotFoundError
 
 
 def get_sandbox_creds():
+    """Obtém PLUGGY_CLIENT_ID e PLUGGY_CLIENT_SECRET das variáveis de ambiente ou arquivos locais."""
     client_id = os.getenv("PLUGGY_CLIENT_ID")
     client_secret = os.getenv("PLUGGY_CLIENT_SECRET")
 
+    # Percorre locais padrão de configuração caso as credenciais não estejam no ambiente
     for p in [Path("secret.txt"), Path("../secret.txt"), Path("backend/.env"), Path(".env")]:
         if (not client_id or not client_secret) and p.exists():
             for line in p.read_text(encoding="utf-8").splitlines():

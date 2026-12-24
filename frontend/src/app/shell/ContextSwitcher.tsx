@@ -1,20 +1,30 @@
+/**
+ * @file ContextSwitcher.tsx
+ * @description Seletor segmentado de contexto financeiro (Casa, Pessoal, Investimentos, Trabalho/PJ e Consolidado para Admin) sincronizado via query param ?context=.
+ */
 import { useSearchParams } from 'react-router-dom';
 import { usePermissions, FinancialContext } from '@/lib/permissions';
 import { Home, User, Layers, TrendingUp, Briefcase } from 'lucide-react';
 import clsx from 'clsx';
 
+/**
+ * Permite alternar o contexto financeiro ativo na URL sem perder o restante dos parâmetros de consulta.
+ */
 export function ContextSwitcher({ className }: { className?: string }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const { isAdmin } = usePermissions();
 
+  // Assume 'HOUSEHOLD' como contexto padrão quando nenhum parâmetro foi definido na URL
   const currentContext = (searchParams.get('context') as FinancialContext) || 'HOUSEHOLD';
 
+  /** Atualiza o parâmetro ?context= substituindo a entrada atual do histórico. */
   const setContext = (ctx: FinancialContext) => {
     const nextParams = new URLSearchParams(searchParams);
     nextParams.set('context', ctx);
     setSearchParams(nextParams, { replace: true });
   };
 
+  // Opções disponíveis para todos os usuários autenticados
   const options: Array<{ id: FinancialContext; label: string; icon: React.ReactNode }> = [
     { id: 'HOUSEHOLD', label: 'Casa', icon: <Home className="w-3.5 h-3.5" /> },
     { id: 'PERSONAL', label: 'Pessoal', icon: <User className="w-3.5 h-3.5" /> },
@@ -22,6 +32,7 @@ export function ContextSwitcher({ className }: { className?: string }) {
     { id: 'WORK', label: 'Trabalho / PJ', icon: <Briefcase className="w-3.5 h-3.5" /> },
   ];
 
+  // Visão consolidada fica restrita a administradores
   if (isAdmin) {
     options.push({
       id: 'CONSOLIDATED',

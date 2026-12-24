@@ -1,3 +1,10 @@
+"""
+Schemas Pydantic para desserialização das respostas da API Pluggy.
+
+Mapeia campos camelCase da Pluggy (via aliases) para atributos snake_case e
+ignora campos extras não utilizados para tolerar evoluções da API externa.
+"""
+
 from datetime import datetime
 from decimal import Decimal
 from typing import Any, Dict, Generic, List, Optional, TypeVar
@@ -7,10 +14,14 @@ T = TypeVar("T")
 
 
 class PluggyBaseSchema(BaseModel):
+    """Configuração base tolerante a campos extras e aliases camelCase da Pluggy."""
+
     model_config = ConfigDict(extra="ignore", populate_by_name=True)
 
 
 class PluggyConnector(PluggyBaseSchema):
+    """Metadados do conector (instituição financeira) associado a um Item."""
+
     id: int
     name: str
     primary_color: Optional[str] = Field(default=None, alias="primaryColor")
@@ -21,6 +32,8 @@ class PluggyConnector(PluggyBaseSchema):
 
 
 class PluggyItem(PluggyBaseSchema):
+    """Representação de um Item (conexão com instituição financeira) na Pluggy."""
+
     id: str
     status: str
     status_detail: Optional[str] = Field(default=None, alias="statusDetail")
@@ -35,6 +48,8 @@ class PluggyItem(PluggyBaseSchema):
 
 
 class PluggyAccount(PluggyBaseSchema):
+    """Representação de conta bancária, cartão de crédito ou conta de investimento."""
+
     id: str
     item_id: Optional[str] = Field(default=None, alias="itemId")
     type: str  # BANK, CREDIT, etc.
@@ -47,6 +62,8 @@ class PluggyAccount(PluggyBaseSchema):
 
 
 class PluggyTransaction(PluggyBaseSchema):
+    """Representação de uma transação retornada pelo endpoint `/v2/transactions`."""
+
     id: str
     account_id: Optional[str] = Field(default=None, alias="accountId")
     description: str
@@ -63,6 +80,8 @@ class PluggyTransaction(PluggyBaseSchema):
 
 
 class PluggyBill(PluggyBaseSchema):
+    """Representação de uma fatura de cartão de crédito na Pluggy."""
+
     id: str
     due_date: datetime = Field(alias="dueDate")
     closing_date: Optional[datetime] = Field(default=None, alias="closingDate")
@@ -74,6 +93,8 @@ class PluggyBill(PluggyBaseSchema):
 
 
 class PluggyInvestment(PluggyBaseSchema):
+    """Representação de uma posição de investimento em custódia na Pluggy."""
+
     id: str
     name: str
     code: Optional[str] = None
@@ -90,10 +111,14 @@ class PluggyInvestment(PluggyBaseSchema):
 
 
 class PluggyConnectToken(PluggyBaseSchema):
+    """Resposta da criação de Connect Token temporário (`accessToken`)."""
+
     connect_token: str = Field(alias="accessToken")
 
 
 class PluggyPage(PluggyBaseSchema, Generic[T]):
+    """Envelope padrão de paginação por número de página da API v1 da Pluggy."""
+
     results: List[T] = Field(default_factory=list)
     page: Optional[int] = 1
     total: Optional[int] = 0
@@ -101,5 +126,7 @@ class PluggyPage(PluggyBaseSchema, Generic[T]):
 
 
 class PluggyV2TransactionPage(PluggyBaseSchema):
+    """Envelope de paginação por cursor (`next`) da API v2 de transações."""
+
     results: List[PluggyTransaction] = Field(default_factory=list)
     next: Optional[str] = None

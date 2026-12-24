@@ -1,3 +1,7 @@
+"""
+Schemas Pydantic para faturas de cartão (`BillRead`), investimentos e patrimônio consolidado.
+"""
+
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
@@ -7,6 +11,8 @@ from app.models.base import FinancialContext
 
 
 class BillRead(BaseModel):
+    """Fatura de cartão de crédito enriquecida com nome e contexto da conta vinculada."""
+
     id: uuid.UUID
     account_id: uuid.UUID
     card_id: Optional[uuid.UUID] = None
@@ -24,6 +30,8 @@ class BillRead(BaseModel):
 
 
 class InvestmentRead(BaseModel):
+    """Posição individual de investimento com sua classe de ativo e metadados de rentabilidade."""
+
     id: uuid.UUID
     account_id: uuid.UUID
     pluggy_investment_id: str
@@ -49,6 +57,8 @@ class InvestmentRead(BaseModel):
 
 
 class AssetAllocationItem(BaseModel):
+    """Fatia de alocação patrimonial de uma classe de ativo (valor absoluto e percentual)."""
+
     asset_class_code: str
     asset_class_name: str
     balance: Decimal
@@ -58,6 +68,8 @@ class AssetAllocationItem(BaseModel):
 
 
 class WealthSummary(BaseModel):
+    """Resumo atual do patrimônio líquido consolidado e segmentado por contexto, com alocação."""
+
     snapshot_date: date
     cash_balance: Decimal
     investment_balance: Decimal
@@ -71,6 +83,8 @@ class WealthSummary(BaseModel):
 
 
 class WealthSnapshotRead(BaseModel):
+    """Registro histórico diário de patrimônio líquido e composição por classe de ativo."""
+
     id: uuid.UUID
     snapshot_date: date
     cash_balance: Decimal

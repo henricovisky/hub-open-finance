@@ -1,3 +1,8 @@
+/**
+ * @file dates.ts
+ * @description Utilitários de manipulação e formatação de períodos mensais (YYYY-MM) e datas em português (pt-BR).
+ */
+
 const MONTH_NAMES = [
   'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
   'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
@@ -8,6 +13,7 @@ const MONTH_NAMES_SHORT = [
   'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'
 ];
 
+/** Retorna o período mensal atual no formato "YYYY-MM". */
 export function getCurrentPeriod(): string {
   const now = new Date();
   const year = now.getFullYear();
@@ -15,6 +21,7 @@ export function getCurrentPeriod(): string {
   return `${year}-${month}`;
 }
 
+/** Calcula o mês anterior a partir de um período "YYYY-MM" tratando virada de ano. */
 export function getPreviousPeriod(period: string): string {
   if (!period || !period.includes('-')) return getCurrentPeriod();
   const [yStr, mStr] = period.split('-');
@@ -29,6 +36,7 @@ export function getPreviousPeriod(period: string): string {
   return `${year}-${String(month).padStart(2, '0')}`;
 }
 
+/** Calcula o próximo mês a partir de um período "YYYY-MM" tratando virada de ano. */
 export function getNextPeriod(period: string): string {
   if (!period || !period.includes('-')) return getCurrentPeriod();
   const [yStr, mStr] = period.split('-');
@@ -43,6 +51,7 @@ export function getNextPeriod(period: string): string {
   return `${year}-${String(month).padStart(2, '0')}`;
 }
 
+/** Formata um período "YYYY-MM" como "Mês Ano" por extenso em português. */
 export function formatPeriod(period: string): string {
   if (!period || !period.includes('-')) return period;
   const [yStr, mStr] = period.split('-');
@@ -53,6 +62,10 @@ export function formatPeriod(period: string): string {
   return period;
 }
 
+/**
+ * Formata uma data ISO ou instância Date nos estilos 'short' (DD/MM/AAAA),
+ * 'medium' ("DD de Mês") ou 'long' ("DD de Mês de AAAA").
+ */
 export function formatDate(
   dateInput: string | Date | null | undefined,
   formatStyle: 'short' | 'medium' | 'long' | string = 'short'

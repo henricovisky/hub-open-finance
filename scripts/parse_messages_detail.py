@@ -1,9 +1,16 @@
+"""
+Script legado para decodificar detalhadamente mensagens CRDT (`messages_binary`) do Actual Budget,
+interpretando prefixos tipados (`S:`, `N:`, `0`/`1`) e exibindo as 25 primeiras transações formatadas.
+"""
+
 import sqlite3
 
+# Abre o banco de mensagens CRDT do grupo do Actual Budget
 conn = sqlite3.connect('actual-data/user-files/group-ee44640c-6fd8-4792-b510-474a95d32174.sqlite')
 c = conn.cursor()
 
 def decode_message(content):
+    """Decodifica um payload binário estilo Protobuf convertendo prefixos de tipo S:, N:, 0 e 1."""
     pos = 0
     fields = {}
     while pos < len(content):

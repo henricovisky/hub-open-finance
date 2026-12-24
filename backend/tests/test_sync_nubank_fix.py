@@ -1,3 +1,10 @@
+"""
+Testes de regressão para o endpoint POST /api/v1/connections/sync-nubank:
+- Prioriza conexão já existente no banco sem consultar GET /items desnecessariamente
+- Retorna HTTP 404 explicativo quando o item não existe na Pluggy
+- Cria nova conexão automaticamente quando o item existe na Pluggy e ainda não foi salvo localmente
+"""
+
 import pytest
 import respx
 from httpx import Response
@@ -92,7 +99,7 @@ async def test_sync_nubank_uses_existing_connection():
                 SyncService.sync_connection = staticmethod(mock_sync_connection)
                 
                 try:
-                    # Override deps
+                    # Sobrescreve dependências FastAPI para usar sessão, cliente Pluggy e admin simulados
                     async def override_get_db():
                         yield session
                     
@@ -154,6 +161,7 @@ async def test_sync_nubank_404_returns_clear_error():
                     404, json={"message": "Item not found"}
                 )
                 
+                # Sobrescreve dependências FastAPI para usar sessão, cliente Pluggy e admin simulados
                 async def override_get_db():
                     yield session
                 
@@ -241,6 +249,7 @@ async def test_sync_nubank_creates_connection_if_not_exists():
                 SyncService.sync_connection = staticmethod(mock_sync_connection)
                 
                 try:
+                    # Sobrescreve dependências FastAPI para usar sessão, cliente Pluggy e admin simulados
                     async def override_get_db():
                         yield session
                     

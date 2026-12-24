@@ -1,5 +1,8 @@
 """create_bills_and_investments_tables
 
+Migração inicial do esquema completo via `Base.metadata.create_all` e seed das
+classes de ativos padrão (`asset_classes`) de forma idempotente (`ON CONFLICT DO NOTHING`).
+
 Revision ID: 36be2c43f33b
 Revises: 
 Create Date: 2026-10-25 18:52:21.523162
@@ -22,6 +25,7 @@ branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
 
+# Lista canônica de classes de ativos criada junto à migração inicial
 DEFAULT_ASSET_CLASSES = [
     {"code": "RENDA_FIXA", "name": "Renda Fixa (CDB, LCI, LCA, Tesouro Direto, Debêntures)"},
     {"code": "RENDA_VARIAVEL", "name": "Ações e ETFs Nacionais"},
@@ -35,6 +39,13 @@ DEFAULT_ASSET_CLASSES = [
 
 
 def upgrade() -> None:
+    """
+    Cria todas as tabelas definidas em `Base.metadata` e insere as classes de ativos padrão.
+
+    Efeitos colaterais:
+        Executa DDL `create_all` na conexão Alembic atual e insere `DEFAULT_ASSET_CLASSES`
+        ignorando conflitos caso o código já exista.
+    """
     bind = op.get_bind()
     Base.metadata.create_all(bind=bind)
 
@@ -49,7 +60,7 @@ def upgrade() -> None:
 
     now = datetime.now(timezone.utc)
     for ac in DEFAULT_ASSET_CLASSES:
-        # Insere se não existir
+        # Insere se não existir, preservando idempotência em reexecuções
         bind.execute(
             sa.text(
                 "INSERT INTO asset_classes (id, code, name, created_at) "
@@ -66,5 +77,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """
+    Remove todas as tabelas criadas por esta revisão inicial (`Base.metadata.drop_all`).
+    """
     bind = op.get_bind()
     Base.metadata.drop_all(bind=bind)

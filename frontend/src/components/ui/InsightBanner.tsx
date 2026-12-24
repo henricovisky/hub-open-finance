@@ -1,9 +1,15 @@
+/**
+ * @file InsightBanner.tsx
+ * @description Banner de alerta ou insight financeiro com severidade semântica (info, warning, danger, success), ação opcional e dispensa local.
+ */
 import { useState } from 'react';
 import { AlertCircle, AlertTriangle, CheckCircle, Info, X } from 'lucide-react';
 import clsx from 'clsx';
 
+/** Níveis de severidade suportados pelo banner de insight. */
 export type InsightSeverity = 'info' | 'warning' | 'danger' | 'success';
 
+/** Props do componente InsightBanner. */
 interface InsightBannerProps {
   severity?: InsightSeverity;
   title?: string;
@@ -14,6 +20,9 @@ interface InsightBannerProps {
   className?: string;
 }
 
+/**
+ * Renderiza uma caixa de aviso acessível (`role="alert"`) com ícone e cores mapeadas por severidade.
+ */
 export function InsightBanner({
   severity = 'info',
   title,
@@ -27,11 +36,13 @@ export function InsightBanner({
 
   if (isDismissed) return null;
 
+  /** Oculta o banner localmente e notifica o callback externo de dispensa. */
   const handleDismiss = () => {
     setIsDismissed(true);
     onDismiss?.();
   };
 
+  // Ícones semânticos por severidade
   const icons = {
     info: <Info className="w-4 h-4 text-primary shrink-0" />,
     warning: <AlertTriangle className="w-4 h-4 text-warning shrink-0" />,
@@ -39,6 +50,7 @@ export function InsightBanner({
     success: <CheckCircle className="w-4 h-4 text-income shrink-0" />,
   };
 
+  // Classes de fundo e borda por severidade
   const bgColors = {
     info: 'bg-primary-light border-primary/20 text-primary',
     warning: 'bg-warning-bg border-warning/30 text-warning',

@@ -1,3 +1,11 @@
+"""
+Gerenciador de autenticação e cache de API Key da Pluggy (`POST /auth`).
+
+Mantém a chave em memória com renovação preventiva (~5 min antes de expirar),
+lock assíncrono com double-check para evitar tempestade de requisições e
+invalidação imediata em respostas 401.
+"""
+
 import asyncio
 import time
 from typing import Optional
@@ -56,6 +64,7 @@ class PluggyAuthManager:
             return self._api_key
 
     async def _fetch_new_api_key(self, client: Optional[httpx.AsyncClient] = None) -> str:
+        """Solicita uma nova API Key diretamente no endpoint `POST /auth` da Pluggy."""
         if not self.client_id or not self.client_secret:
             raise PluggyAuthError("PLUGGY_CLIENT_ID e PLUGGY_CLIENT_SECRET são obrigatórios para autenticação.")
 

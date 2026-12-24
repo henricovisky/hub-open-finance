@@ -1,3 +1,7 @@
+/**
+ * @file CategorySelector.test.tsx
+ * @description Testes unitários do componente CategorySelector cobrindo o botão gatilho padrão e a abertura do modal de seleção.
+ */
 // @vitest-environment jsdom
 import { describe, it, expect } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
@@ -9,6 +13,7 @@ const queryClient = new QueryClient({
 });
 
 describe('CategorySelector', () => {
+  // Garante renderização do rótulo padrão de transação sem categoria e abertura do modal ao clicar
   it('renders default button and opens modal when clicked', () => {
     render(
       <QueryClientProvider client={queryClient}>

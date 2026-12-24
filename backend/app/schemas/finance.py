@@ -1,3 +1,10 @@
+"""
+Schemas Pydantic para contas, cartões, transações e categorias financeiras.
+
+Inclui normalização de aliases retrocompatíveis em `CategoryCreate` e preenchimento
+de campos derivados (`budget_limit`, `type`) em `CategoryResponse`.
+"""
+
 import uuid
 from datetime import datetime
 from decimal import Decimal
@@ -8,6 +15,8 @@ from app.models.finance import AccountType, TransactionStatus, TransactionType
 
 
 class CardResponse(BaseModel):
+    """Metadados públicos de um cartão de crédito associado a uma conta."""
+
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
@@ -20,6 +29,8 @@ class CardResponse(BaseModel):
 
 
 class AccountResponse(BaseModel):
+    """Representação completa de conta bancária, cartão ou investimento."""
+
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
@@ -40,6 +51,8 @@ class AccountResponse(BaseModel):
 
 
 class AccountUpdate(BaseModel):
+    """Payload de atualização parcial de conta (renomeação, contexto, ativação e visibilidade)."""
+
     model_config = ConfigDict(extra="forbid")
     name: Optional[str] = Field(default=None, max_length=255)
     owner_context: Optional[FinancialContext] = None
@@ -48,6 +61,8 @@ class AccountUpdate(BaseModel):
 
 
 class TransactionCategoryResponse(BaseModel):
+    """Resumo embutido da categoria vinculada a uma transação."""
+
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
@@ -56,6 +71,8 @@ class TransactionCategoryResponse(BaseModel):
 
 
 class TransactionResponse(BaseModel):
+    """Movimentação financeira serializada com metadados de categoria, contexto e parcelas."""
+
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
@@ -80,6 +97,8 @@ class TransactionResponse(BaseModel):
 
 
 class TransactionListResponse(BaseModel):
+    """Envelope paginado da listagem de transações."""
+
     results: List[TransactionResponse]
     total: int
     page: int
@@ -87,6 +106,13 @@ class TransactionListResponse(BaseModel):
 
 
 class TransactionUpdate(BaseModel):
+    """
+    Payload de edição manual de transação.
+
+    `apply_to_similar=True` sinaliza ao endpoint para propagar a categoria/contexto
+    para outras movimentações com descrição semelhante.
+    """
+
     model_config = ConfigDict(extra="forbid")
     category_id: Optional[uuid.UUID] = None
     context: Optional[FinancialContext] = None
@@ -95,6 +121,14 @@ class TransactionUpdate(BaseModel):
 
 
 class CategoryCreate(BaseModel):
+    """
+    Payload de criação/edição de categoria com suporte a aliases do frontend.
+
+    Validações (`handle_aliases_and_defaults`):
+        - Mapeia `budget_limit` para `budget_amount` quando `budget_amount` está ausente ou zerado.
+        - Converte `type` (`ESSENTIAL` / `LIFESTYLE` / `NON_ESSENTIAL` / etc.) no booleano `is_essential`.
+    """
+
     name: str = Field(min_length=1, max_length=100)
     context: FinancialContext = FinancialContext.HOUSEHOLD
     icon: Optional[str] = Field(default=None, max_length=50)
@@ -109,6 +143,15 @@ class CategoryCreate(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def handle_aliases_and_defaults(cls, data: Any) -> Any:
+        """
+        Normaliza campos de entrada legados/alternativos antes da validação de tipos.
+
+        Entradas:
+            data: Dicionário bruto ou objeto recebido no corpo da requisição.
+
+        Retorno:
+            Dados ajustados com `budget_amount` e `is_essential` consistentes.
+        """
         if isinstance(data, dict):
             # Normaliza budget_limit -> budget_amount
             if "budget_limit" in data and data["budget_limit"] is not None and "budget_amount" not in data:
@@ -127,6 +170,8 @@ class CategoryCreate(BaseModel):
 
 
 class CategoryResponse(BaseModel):
+    """Resposta serializada de categoria com campos derivados (`budget_limit` e `type`) preenchidos."""
+
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
@@ -143,6 +188,12 @@ class CategoryResponse(BaseModel):
 
     @model_validator(mode="after")
     def populate_derived_fields(self) -> "CategoryResponse":
+        """
+        Preenche os aliases de leitura (`budget_limit` e `type`) após carregar do ORM.
+
+        Retorno:
+            A própria instância com os campos derivados sincronizados.
+        """
         if self.budget_limit is None:
             self.budget_limit = self.budget_amount
         if self.type is None:

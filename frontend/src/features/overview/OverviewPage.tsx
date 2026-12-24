@@ -1,3 +1,11 @@
+/**
+ * @fileoverview Página principal de Visão Geral (Modo Foco Visual).
+ * Estrutura o resumo financeiro em 3 atos narrativos com divulgação progressiva:
+ * 1) Pulso da Semana (gastos do dia a dia e saldo livre semanal),
+ * 2) Visão do Mês vs. Média dos Últimos 3 Meses,
+ * 3) Divisão por Categorias (Essenciais vs. Estilo de Vida), além de atalho para
+ * gerenciamento de visibilidade de contas e últimos lançamentos sob demanda.
+ */
 import { useState, useMemo } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -35,6 +43,9 @@ import {
 } from 'lucide-react';
 import clsx from 'clsx';
 
+/**
+ * Exibe a pílula visual do status de ritmo semanal (No ritmo, Ritmo acelerado ou Acima do teto).
+ */
 function StatusPill({ status }: { status: 'ON_TRACK' | 'ATTENTION' | 'OVER' | string }) {
   if (status === 'OVER') {
     return (
@@ -60,6 +71,9 @@ function StatusPill({ status }: { status: 'ON_TRACK' | 'ATTENTION' | 'OVER' | st
   );
 }
 
+/**
+ * Rótulos amigáveis para os tipos de conta retornados pela API.
+ */
 const ACCOUNT_TYPE_LABELS: Record<string, string> = {
   BANK: 'Conta Corrente',
   CREDIT: 'Cartão de Crédito',
@@ -67,17 +81,26 @@ const ACCOUNT_TYPE_LABELS: Record<string, string> = {
   OTHER: 'Outro',
 };
 
+/**
+ * Rótulos amigáveis para os contextos de propriedade das contas.
+ */
 const CONTEXT_LABELS: Record<string, string> = {
   HOUSEHOLD: 'Casa',
   PERSONAL: 'Pessoal',
 };
 
+/**
+ * Componente principal da página de Visão Geral.
+ * Coordena consultas React Query para pulso semanal, métricas mensais, histórico de 4 meses,
+ * categorias e modal rápido de visibilidade de contas.
+ */
 export function OverviewPage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { hideValues } = useTheme();
 
+  // Controla abertura do modal rápido de ocultar/exibir contas
   const [showAccountsModal, setShowAccountsModal] = useState(false);
 
   // Consulta de contas incluindo ocultas para o seletor rápido
@@ -93,10 +116,12 @@ export function OverviewPage() {
     },
   });
 
+  // Contabiliza quantas contas estão ocultas para exibir o badge no botão "Contas"
   const hiddenCount = useMemo(() => {
     return allAccounts.filter((a: any) => a.is_hidden).length;
   }, [allAccounts]);
 
+  // Mutação para alternar visibilidade da conta e invalidar todos os indicadores afetados
   const toggleAccountMutation = useMutation({
     mutationFn: async ({ accountId, is_hidden }: { accountId: string; is_hidden: boolean }) => {
       return api.patch(`/accounts/${accountId}`, { is_hidden });
@@ -328,7 +353,9 @@ export function OverviewPage() {
     ? filteredCategories
     : filteredCategories.slice(0, 5);
 
-  // Exportação CSV rápida (ação secundária discreta)
+  /**
+   * Exporta o resumo atual de categorias para arquivo CSV compatível com Excel (separador `;` e BOM UTF-8).
+   */
   const exportCategoriesCSV = () => {
     const headers = ['Categoria', 'Tipo', 'Orçado', 'Gasto', 'Média 3m', 'Variação vs 3m (%)'];
     const rows = categoriesData.map((c: any) => [

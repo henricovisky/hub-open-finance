@@ -1,3 +1,7 @@
+/**
+ * @file Timeline.tsx
+ * @description Linha do tempo cronológica agrupada por data para transações, fechamentos/pagamentos de fatura e eventos de sincronização.
+ */
 import React from 'react';
 import { formatMoney } from '@/lib/format';
 import { formatDate } from '@/lib/dates';
@@ -6,6 +10,7 @@ import { EstimateTag } from '@/components/ui/EstimateTag';
 import { ArrowDownLeft, ArrowUpRight, FileText, CheckCircle2, RefreshCw } from 'lucide-react';
 import clsx from 'clsx';
 
+/** Item individual exibido na linha do tempo. */
 export interface TimelineItem {
   id: string;
   kind: 'TRANSACTION' | 'BILL_CLOSING' | 'BILL_PAYMENT' | 'SYNC_EVENT';
@@ -20,15 +25,19 @@ export interface TimelineItem {
   onClick?: () => void;
 }
 
+/** Props do componente Timeline. */
 interface TimelineProps {
   items: TimelineItem[];
   className?: string;
 }
 
+/**
+ * Agrupa os eventos por dia e renderiza uma lista ordenada vertical com marcadores visuais e tags de estimativa.
+ */
 export function Timeline({ items, className }: TimelineProps) {
   const { hideValues } = useTheme();
 
-  // Agrupa itens por dia (Data)
+  // Agrupa os itens em entradas [data, eventosDoDia] preservando a ordem recebida
   const grouped = React.useMemo(() => {
     const map = new Map<string, TimelineItem[]>();
     items.forEach((item) => {

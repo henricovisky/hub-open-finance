@@ -1,3 +1,12 @@
+"""
+Testes dos endpoints de análise financeira (/api/v1/analysis/*):
+- Reserva de emergência baseada em meses fechados e categorias essenciais
+- Patrimônio líquido, passivos de fatura e série histórica mensal (com isolamento RBAC)
+- Taxa de poupança mensal (excluindo transferências internas)
+- Detecção de alertas (estouro de orçamento, aumento de assinatura, gasto atípico e fatura vencida)
+- Geração do texto de fechamento mensal para envio no Telegram
+"""
+
 from datetime import date, datetime, time, timezone
 from decimal import Decimal
 
@@ -19,20 +28,24 @@ from app.models.investment import AssetClass, Bill, Investment, WealthSnapshot
 
 
 def _month_start(d: date) -> date:
+    """Retorna o primeiro dia do mês referente à data informada."""
     return d.replace(day=1)
 
 
 def _add_months(d: date, months: int) -> date:
+    """Soma ou subtrai meses preservando o primeiro dia do mês resultante."""
     total = (d.year * 12 + (d.month - 1)) + months
     year, month = divmod(total, 12)
     return date(year, month + 1, 1)
 
 
 def _dt(d: date) -> datetime:
+    """Converte uma data simples para datetime UTC ao meio-dia."""
     return datetime.combine(d, time(12, 0), tzinfo=timezone.utc)
 
 
 async def _admin_headers(async_client: AsyncClient) -> dict:
+    """Realiza login como usuário ADMIN e retorna o cabeçalho Authorization Bearer."""
     resp = await async_client.post(
         "/api/v1/auth/login",
         json={"email": "admin@test.com", "password": "AdminPass123!"},
@@ -42,6 +55,7 @@ async def _admin_headers(async_client: AsyncClient) -> dict:
 
 
 async def _seed_base(db: AsyncSession, create_test_users):
+    """Popula conexão base e quatro contas padrão (corrente, oculta, cartão e investimento)."""
     admin = create_test_users["admin"]
     conn = FinancialConnection(
         owner_user_id=admin.id,
@@ -102,6 +116,7 @@ async def _seed_base(db: AsyncSession, create_test_users):
 async def test_emergency_reserve_uses_essential_closed_months(
     async_client: AsyncClient, test_db_session: AsyncSession, create_test_users
 ):
+    """Valida cálculo da reserva de emergência usando apenas meses fechados, categorias essenciais e contas visíveis."""
     admin, conn, bank, hidden, credit, inv_acc = await _seed_base(test_db_session, create_test_users)
 
     ess = Category(name="Moradia", context=FinancialContext.HOUSEHOLD, is_essential=True)
@@ -224,6 +239,7 @@ async def test_emergency_reserve_uses_essential_closed_months(
 async def test_net_worth_liabilities_and_monthly_series(
     async_client: AsyncClient, test_db_session: AsyncSession, create_test_users
 ):
+    """Valida consolidação de patrimônio líquido, passivos em aberto, série mensal e restrição de escopo para MEMBER."""
     admin, conn, bank, hidden, credit, inv_acc = await _seed_base(test_db_session, create_test_users)
 
     rv = AssetClass(name="Renda Variável", code="RENDA_VARIAVEL")
@@ -317,6 +333,7 @@ async def test_net_worth_liabilities_and_monthly_series(
 
 
 def _month_str(d: date) -> str:
+    """Formata uma data no padrão ano-mês (YYYY-MM)."""
     return d.strftime("%Y-%m")
 
 
@@ -324,6 +341,7 @@ def _month_str(d: date) -> str:
 async def test_savings_rate_month_series(
     async_client: AsyncClient, test_db_session: AsyncSession, create_test_users
 ):
+    """Valida cálculo da taxa de poupança mensal e média móvel ignorando transferências internas."""
     admin, conn, bank, hidden, credit, inv_acc = await _seed_base(test_db_session, create_test_users)
     today = date.today()
     cur = _month_start(today)
@@ -384,6 +402,7 @@ async def test_savings_rate_month_series(
 async def test_alerts_detect_budget_atypical_subscription_and_overdue(
     async_client: AsyncClient, test_db_session: AsyncSession, create_test_users
 ):
+    """Valida os 4 tipos de alerta financeiro: estouro de orçamento, alta em assinatura, gasto atípico e fatura vencida."""
     admin, conn, bank, hidden, credit, inv_acc = await _seed_base(test_db_session, create_test_users)
     today = date.today()
     cur = _month_start(today)
@@ -447,6 +466,7 @@ async def test_alerts_detect_budget_atypical_subscription_and_overdue(
 async def test_monthly_closing_builds_telegram_text(
     async_client: AsyncClient, test_db_session: AsyncSession, create_test_users
 ):
+    """Valida geração do resumo de fechamento mensal formatado para Telegram e rejeição de mês futuro (422)."""
     admin, conn, bank, hidden, credit, inv_acc = await _seed_base(test_db_session, create_test_users)
     today = date.today()
     prev = _add_months(_month_start(today), -1)

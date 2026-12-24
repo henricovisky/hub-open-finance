@@ -1,8 +1,15 @@
+"""
+Script legado de inspeção de um arquivo `.blob` compactado do Actual Budget,
+extraindo o `db.sqlite` para um diretório temporário e exibindo metadados,
+contagem de tabelas, contas, categorias e amostra de transações.
+"""
+
 import zipfile
 import sqlite3
 import tempfile
 import os
 
+# Caminho do snapshot compactado (.blob) contendo metadata.json e db.sqlite
 blob_path = 'actual-data/user-files/file-1a3386d4-3042-4beb-90d8-150f69caa818.blob'
 with zipfile.ZipFile(blob_path, 'r') as z:
     tmpdir = tempfile.mkdtemp()

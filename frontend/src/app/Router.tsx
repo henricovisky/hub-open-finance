@@ -1,3 +1,7 @@
+/**
+ * @file Router.tsx
+ * @description Definição central de rotas da aplicação, proteção de rotas autenticadas e redirecionamentos de compatibilidade.
+ */
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { AppShell } from '@/app/shell/AppShell';
 import { LoginPage } from '@/features/auth/LoginPage';
@@ -14,6 +18,10 @@ import { PortfolioPage } from '@/features/portfolio/PortfolioPage';
 import { AdminPage } from '@/features/admin/AdminPage';
 import { useAuth } from '@/app/providers/AuthProvider';
 
+/**
+ * Componente wrapper que exige sessão autenticada antes de renderizar o conteúdo filho.
+ * Exibe spinner durante a verificação inicial e redireciona para /login caso não haja usuário ativo.
+ */
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, isLoading } = useAuth();
 
@@ -32,6 +40,9 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+/**
+ * Roteador principal da aplicação mapeando rotas públicas, rotas aninhadas no AppShell e fallback para a raiz.
+ */
 export function AppRouter() {
   return (
     <Routes>
@@ -50,6 +61,7 @@ export function AppRouter() {
         <Route path="transacoes" element={<TransactionsPage />} />
         <Route path="cartoes" element={<CardsPage />} />
         <Route path="categorias" element={<CategoriesPage />} />
+        {/* Alias em inglês redirecionado para manter compatibilidade de links */}
         <Route path="categories" element={<Navigate to="/categorias" replace />} />
         <Route path="orcamento" element={<BudgetsPage />} />
         <Route path="metas" element={<GoalsPage />} />

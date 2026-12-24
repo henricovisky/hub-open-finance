@@ -1,3 +1,10 @@
+"""
+Modelos ORM de planejamento financeiro e personalização da interface.
+
+Inclui metas (`Goal`), aportes (`GoalContribution`), regras de recorrência (`RecurringRule`),
+preferências de UI (`UserPreference`), tokens de cor de categorias e estado de insights.
+"""
+
 import enum
 import uuid
 from datetime import date, datetime, timezone
@@ -11,6 +18,7 @@ from app.models.base import Base, FinancialContext, TimestampMixin
 
 
 class GoalStatus(str, enum.Enum):
+    """Situação atual de uma meta financeira."""
     IN_PROGRESS = "IN_PROGRESS"
     COMPLETED = "COMPLETED"
     PAUSED = "PAUSED"
@@ -18,18 +26,26 @@ class GoalStatus(str, enum.Enum):
 
 
 class GoalContributionSource(str, enum.Enum):
+    """Origem do aporte contabilizado em uma meta (manual ou transação vinculada)."""
     MANUAL = "MANUAL"
     TRANSACTION = "TRANSACTION"
 
 
 class RecurringStatus(str, enum.Enum):
+    """Status de confirmação de uma regra recorrente sugerida ou cadastrada."""
     SUGGESTED = "SUGGESTED"
     CONFIRMED = "CONFIRMED"
     DISMISSED = "DISMISSED"
 
 
 class Goal(Base, TimestampMixin):
-    """Metas financeiras (ex: reserva de emergência, viagem, compra)."""
+    """
+    Metas financeiras (ex: reserva de emergência, viagem, compra).
+
+    Índices e FKs:
+        - `context` indexado para filtragem rápida por contexto financeiro.
+        - `linked_account_id` e `created_by` usam `ON DELETE SET NULL` para preservar a meta.
+    """
     __tablename__ = "goals"
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -62,7 +78,7 @@ class Goal(Base, TimestampMixin):
         nullable=False,
     )
 
-    # Relacionamentos
+    # Relacionamento 1:N com aportes; exclusão da meta remove seus aportes
     contributions: Mapped[List["GoalContribution"]] = relationship(
         "GoalContribution",
         back_populates="goal",
@@ -104,7 +120,7 @@ class GoalContribution(Base):
         nullable=False,
     )
 
-    # Relacionamento
+    # Relacionamento reverso com a meta pai
     goal: Mapped["Goal"] = relationship("Goal", back_populates="contributions")
 
 
@@ -147,7 +163,12 @@ class RecurringRule(Base, TimestampMixin):
 
 
 class UserPreference(Base):
-    """Preferências do usuário na interface (tema, densidade, ocultar valores)."""
+    """
+    Preferências do usuário na interface (tema, densidade, ocultar valores).
+
+    Nota técnica: `widget_layout` usa `JSON` genérico (SQLite/testes) com variante
+    `JSONB` em PostgreSQL para melhor indexação e desempenho em produção.
+    """
     __tablename__ = "user_preferences"
 
     user_id: Mapped[uuid.UUID] = mapped_column(
@@ -184,7 +205,12 @@ class CategoryColor(Base):
 
 
 class InsightState(Base):
-    """Registro de insights dispensados pelo usuário."""
+    """
+    Registro de insights dispensados pelo usuário.
+
+    Invariante: `uq_user_insight_key` impede duplicação do mesmo insight dispensado
+    para o mesmo usuário.
+    """
     __tablename__ = "insight_states"
     __table_args__ = (
         UniqueConstraint("user_id", "insight_key", name="uq_user_insight_key"),

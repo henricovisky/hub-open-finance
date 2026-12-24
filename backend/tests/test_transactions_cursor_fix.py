@@ -1,3 +1,9 @@
+"""
+Testes de regressão para a paginação por cursor do endpoint /v2/transactions da Pluggy,
+garantindo suporte tanto a cursores no formato query string (?accountId=...&after=...)
+quanto a cursores opacos simples e preservação dos filtros de data (from_date/to_date).
+"""
+
 import pytest
 import respx
 from datetime import date
@@ -71,7 +77,7 @@ async def test_transactions_v2_cursor_simple():
                 "next": None,
             },
         )
-        # Chamada 1
+        # Chamada 1: página inicial retorna próximo cursor como string simples
         respx_mock.get("/v2/transactions", params={"accountId": "acc-1"}).respond(
             200,
             json={

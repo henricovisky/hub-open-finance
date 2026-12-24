@@ -1,8 +1,13 @@
+/**
+ * @file CategoryBars.tsx
+ * @description Gráfico de barras horizontais (G-05) comparando o gasto do período atual por categoria contra a média dos últimos 3 meses.
+ */
 import { useMemo } from 'react';
 import { BaseChart } from './BaseChart';
 import { formatCompactMoney, formatMoney } from '@/lib/format';
 import { useTheme } from '@/app/providers/ThemeProvider';
 
+/** Estrutura de item de resumo categórico exibido no gráfico. */
 export interface CategorySummaryItem {
   id: string;
   name: string;
@@ -13,16 +18,22 @@ export interface CategorySummaryItem {
   status?: 'ABOVE_AVG' | 'BELOW_AVG' | 'IN_LINE' | 'INSUFFICIENT_HISTORY';
 }
 
+/** Props do componente CategoryBars. */
 interface CategoryBarsProps {
   categories: CategorySummaryItem[];
   height?: string | number;
 }
 
+/**
+ * Monta a configuração ECharts de barras pareadas por categoria,
+ * ordenando em ordem crescente para que o maior gasto apareça no topo do eixo Y.
+ */
 export function CategoryBars({ categories, height = '280px' }: CategoryBarsProps) {
   const { resolvedTheme, hideValues } = useTheme();
 
+  // Memoiza as opções do ECharts para evitar re-renderizações desnecessárias
   const options = useMemo(() => {
-    // Ordena por maior gasto atual
+    // Ordena em ordem crescente para o ECharts renderizar o maior gasto na barra superior
     const sorted = [...categories].sort((a, b) => {
       const valA = typeof a.current_amount === 'string' ? parseFloat(a.current_amount) : a.current_amount;
       const valB = typeof b.current_amount === 'string' ? parseFloat(b.current_amount) : b.current_amount;
@@ -47,6 +58,7 @@ export function CategoryBars({ categories, height = '280px' }: CategoryBarsProps
       tooltip: {
         trigger: 'axis',
         axisPointer: { type: 'shadow' },
+        // Tooltip customizado exibindo valores mascaráveis e variação percentual vs média 3m
         formatter: (params: any) => {
           if (!Array.isArray(params) || params.length === 0) return '';
           const idx = params[0].dataIndex;
@@ -104,6 +116,7 @@ export function CategoryBars({ categories, height = '280px' }: CategoryBarsProps
           color: isDark ? '#e2e8f0' : '#1e293b',
           fontSize: 11,
           fontWeight: 500,
+          // Trunca nomes muito longos para preservar espaço horizontal da barra
           formatter: (value: string) => {
             if (value.length > 22) {
               return value.slice(0, 20) + '...';

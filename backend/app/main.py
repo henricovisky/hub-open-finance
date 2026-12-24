@@ -1,3 +1,11 @@
+"""
+Ponto de entrada principal da aplicação FastAPI do Hub Financeiro.
+
+Responsável por configurar o ciclo de vida (logging, inicialização do banco de dados
+e agendador de tarefas), habilitar CORS conforme origens permitidas, registrar o
+roteador versionado da API v1 e servir os arquivos estáticos do frontend SPA.
+"""
+
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -10,16 +18,27 @@ from app.jobs.scheduler import shutdown_scheduler, start_scheduler
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Setup de logging estruturado
+    """
+    Gerencia o ciclo de vida (startup e shutdown) da instância FastAPI.
+
+    Entradas:
+        app: Instância da aplicação FastAPI em inicialização.
+
+    Efeitos colaterais:
+        - Configura o formato JSON do logging global conforme `settings.DEBUG`.
+        - Garante criação de tabelas e seed estrutural mínimo no banco (`init_db`).
+        - Inicia o APScheduler em segundo plano e o encerra no shutdown.
+    """
+    # Setup de logging estruturado antes de qualquer operação de inicialização
     setup_logging(level="DEBUG" if settings.DEBUG else "INFO")
 
-    # Inicialização resiliente do banco e esquemas
+    # Inicialização resiliente do banco e esquemas estruturais essenciais
     await init_db()
 
     # Inicia o agendador em segundo plano (em produção / dev)
     start_scheduler()
     yield
-    # Encerramento gracioso
+    # Encerramento gracioso para evitar interrupção abrupta de jobs em execução
     shutdown_scheduler()
 
 
@@ -32,7 +51,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Configuração de CORS dinâmico
+# Configuração de CORS dinâmico baseada na lista de origens permitidas em settings
 if settings.cors_origins:
     app.add_middleware(
         CORSMiddleware,
@@ -46,10 +65,11 @@ from pathlib import Path
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 
-# Roteador versionado
+# Registra todas as rotas da API sob o prefixo versionado (ex.: /api/v1)
 app.include_router(api_router, prefix=settings.API_V1_PREFIX)
 
-# Monta arquivos estáticos do frontend SPA Responsivo v2
+# Monta arquivos estáticos do frontend SPA Responsivo v2 buscando o diretório de build
+# tanto na estrutura local quanto no layout montado em container Docker (/app/frontend)
 app_root = Path(__file__).resolve().parent.parent.parent
 candidates = [
     app_root / "frontend" / "dist",
@@ -60,6 +80,7 @@ candidates = [
     Path("frontend"),
 ]
 
+# Seleciona o primeiro diretório candidato que contenha o entrypoint index.html
 static_target = None
 for candidate in candidates:
     if candidate.exists() and (candidate / "index.html").exists():
@@ -67,11 +88,25 @@ for candidate in candidates:
         break
 
 if static_target:
+    # Monta /assets diretamente para entrega eficiente dos bundles gerados pelo Vite
     if (static_target / "assets").exists():
         app.mount("/assets", StaticFiles(directory=str(static_target / "assets")), name="assets")
 
     @app.api_route("/{full_path:path}", methods=["GET", "HEAD"])
     async def serve_spa(full_path: str):
+        """
+        Serve arquivos estáticos existentes ou faz fallback para o `index.html` da SPA.
+
+        Entradas:
+            full_path: Caminho relativo requisitado após a raiz.
+
+        Retorno:
+            `FileResponse` com o arquivo estático correspondente, o `index.html` para
+            roteamento no cliente (React Router), ou dicionário de erro caso ausente.
+
+        Invariante:
+            Rotas `/api/v1/*` têm precedência por terem sido registradas anteriormente.
+        """
         file_path = static_target / full_path
         if full_path and file_path.is_file():
             return FileResponse(file_path)

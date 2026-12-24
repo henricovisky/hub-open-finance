@@ -1,3 +1,11 @@
+"""
+Agregador principal de rotas da API v1.
+
+Registra todos os sub-roteadores de domínio (autenticação, administração,
+conexões Open Finance, contas, transações, faturas, cartões, investimentos,
+patrimônio, análises, categorias, fluxo de caixa, dashboard e webhooks).
+"""
+
 from fastapi import APIRouter
 from app.api.v1 import (
     accounts,
@@ -17,6 +25,7 @@ from app.api.v1 import (
     webhooks,
 )
 
+# Instância agregada montada sob o prefixo /api/v1 em app/main.py
 api_router = APIRouter()
 api_router.include_router(health.router, tags=["health"])
 api_router.include_router(auth.router)

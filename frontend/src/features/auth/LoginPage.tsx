@@ -1,9 +1,18 @@
+/**
+ * @fileoverview Página de autenticação (login) do Hub Financeiro.
+ * Permite que usuários cadastrados entrem com e-mail e senha para iniciar sessão.
+ */
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/app/providers/AuthProvider';
 import { Wallet, Lock, Mail, ArrowRight } from 'lucide-react';
 
+/**
+ * Componente da tela de login.
+ * Valida preenchimento básico, chama o contexto de autenticação e redireciona para a rota inicial.
+ */
 export function LoginPage() {
+  // Estados controlados do formulário de credenciais e feedback visual
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -11,6 +20,9 @@ export function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
 
+  /**
+   * Trata o envio do formulário de login, autenticando via AuthProvider.
+   */
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -33,7 +45,7 @@ export function LoginPage() {
   return (
     <div className="min-h-screen bg-canvas flex flex-col justify-center items-center p-4">
       <div className="w-full max-w-md bg-surface border border-border rounded-2xl p-6 sm:p-8 shadow-elevated">
-        {/* Brand */}
+        {/* Identidade visual e subtítulo da aplicação */}
         <div className="flex flex-col items-center text-center mb-6">
           <div className="w-12 h-12 rounded-2xl bg-primary flex items-center justify-center text-white shadow-subtle mb-3">
             <Wallet className="w-6 h-6" />
@@ -42,14 +54,14 @@ export function LoginPage() {
           <p className="text-xs text-text-muted mt-1">Gestão Pessoal & Familiar conectada ao Open Finance</p>
         </div>
 
-        {/* Error Alert */}
+        {/* Alerta de erro exibido quando há falha de validação ou autenticação */}
         {error && (
           <div className="mb-4 p-3 rounded-xl bg-danger-bg border border-danger/30 text-danger text-xs font-medium">
             {error}
           </div>
         )}
 
-        {/* Form */}
+        {/* Formulário de acesso por e-mail e senha */}
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="block text-xs font-semibold text-text-secondary mb-1.5" htmlFor="email">

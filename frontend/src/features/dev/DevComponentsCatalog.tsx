@@ -1,3 +1,8 @@
+/**
+ * @fileoverview Catálogo interno de componentes visuais (F2) para testes de UI.
+ * Reúne variações de badges, banners, filtros, KPIs, gráficos, timeline e calendário
+ * com dados simulados para validação de design tokens e responsividade.
+ */
 import { useState } from 'react';
 import { KpiCard } from '@/components/ui/KpiCard';
 import { ChartCard } from '@/components/ui/ChartCard';
@@ -12,9 +17,13 @@ import { CalendarMonth, CalendarEvent } from '@/components/timeline/CalendarMont
 import { mockCashflowSeries } from '@/mocks/fixtures/cashflow';
 import { DollarSign, TrendingUp, TrendingDown, Wallet } from 'lucide-react';
 
+/**
+ * Página de desenvolvimento que renderiza exemplos isolados dos componentes do sistema.
+ */
 export function DevComponentsCatalog() {
   const [filterId, setFilterId] = useState('all');
 
+  // Dados demonstrativos para o gráfico de comparação por categorias (G-05)
   const demoCategories = [
     { id: '1', name: 'Supermercado', current_amount: 1450.0, average_3m: 1200.0, difference_percent: 20.8 },
     { id: '2', name: 'Moradia / Aluguel', current_amount: 2800.0, average_3m: 2800.0, difference_percent: 0.0 },
@@ -22,6 +31,7 @@ export function DevComponentsCatalog() {
     { id: '4', name: 'Lazer & Restaurantes', current_amount: 890.0, average_3m: 750.0, difference_percent: 18.6 },
   ];
 
+  // Itens demonstrativos para validar os marcadores visuais da Timeline (T-01)
   const demoTimelineItems: TimelineItem[] = [
     {
       id: 't1',
@@ -70,6 +80,7 @@ export function DevComponentsCatalog() {
     },
   ];
 
+  // Eventos demonstrativos para o calendário mensal de faturas e recorrências (T-03)
   const demoCalendarEvents: CalendarEvent[] = [
     { id: 'c1', date: '2026-10-24', title: 'Fechamento Fatura Nubank', amount: '2450.00', type: 'BILL_CLOSING' },
     { id: 'c2', date: '2026-10-28', title: 'Vencimento Fatura Itaú', amount: '1890.00', type: 'BILL_DUE' },
@@ -78,7 +89,7 @@ export function DevComponentsCatalog() {
 
   return (
     <div className="space-y-8 pb-12">
-      {/* Header */}
+      {/* Cabeçalho do catálogo */}
       <div>
         <h1 className="text-xl sm:text-2xl font-bold text-text-primary tracking-tight">
           Catálogo Interno de Componentes (F2)

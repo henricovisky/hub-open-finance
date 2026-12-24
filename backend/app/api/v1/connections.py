@@ -1,3 +1,11 @@
+"""
+Rotas de gerenciamento de conexões Open Finance via Pluggy (`/api/v1/connections`).
+
+Restritas ao perfil ADMIN: geração de Connect Tokens (criação/reconexão),
+conclusão validada de vínculo por `item_id`, disparo manual de sincronização
+(inclusive atalho dedicado para Nubank), consulta de detalhes e desconexão.
+"""
+
 import uuid
 from typing import List
 from fastapi import APIRouter, Depends, Query, status, HTTPException
@@ -189,6 +197,7 @@ async def delete_connection(
     db: AsyncSession = Depends(get_db_session),
 ):
     """Desconecta a instituição na Pluggy e marca como removida no banco."""
+    # Exige confirmação explícita na query string para evitar exclusões acidentais
     if not confirm:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

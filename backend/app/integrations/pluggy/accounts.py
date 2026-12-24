@@ -1,9 +1,19 @@
+"""
+Subcliente da API Pluggy para consulta de contas (`/accounts`).
+
+Encapsula a listagem filtrada por `itemId` e a leitura individual de contas
+bancárias, cartões de crédito e contas de investimento.
+"""
+
 from typing import List, Optional
 from app.integrations.pluggy.schemas import PluggyAccount, PluggyPage
 
 
 class AccountsClient:
+    """Cliente de recursos de contas bancárias e cartões na API Pluggy."""
+
     def __init__(self, request_fn):
+        """Inicializa o subcliente recebendo a função `request` autenticada do `PluggyClient`."""
         self._request = request_fn
 
     async def list(self, item_id: str, account_type: Optional[str] = None) -> List[PluggyAccount]:

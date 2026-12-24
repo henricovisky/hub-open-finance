@@ -1,3 +1,8 @@
+/**
+ * @fileoverview Página de Categorias de Gastos (G-05).
+ * Compara o gasto atual por categoria contra a média histórica de 3 meses,
+ * oferece filtro de quantidade no gráfico e modal para criação de novas categorias.
+ */
 import { useState, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -9,20 +14,26 @@ import { useTheme } from '@/app/providers/ThemeProvider';
 import { ArrowUpRight, ArrowDownRight, Tag, Plus, Sparkles, X } from 'lucide-react';
 import clsx from 'clsx';
 
+/**
+ * Componente principal da página de Categorias de Gastos.
+ * Consulta o resumo consolidado de categorias e permite criar novas categorias personalizadas.
+ */
 export function CategoriesPage() {
   const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const { hideValues } = useTheme();
   const context = searchParams.get('context') || 'HOUSEHOLD';
   const period = searchParams.get('period') || undefined;
+  // Quantidade máxima de categorias exibidas simultaneamente no gráfico de barras
   const [chartViewCount, setChartViewCount] = useState<number | 'all'>(10);
 
-  // Estado para criação rápida de categoria
+  // Estado controlado para criação rápida de categoria no modal
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [name, setName] = useState('');
   const [budgetLimit, setBudgetLimit] = useState('');
   const [isEssential, setIsEssential] = useState(true);
 
+  // Busca o resumo de gastos por categoria e média dos últimos 3 meses
   const { data: categories = [], isLoading, isError, error } = useQuery({
     queryKey: ['categories-full', context, period],
     queryFn: async () => {
@@ -31,6 +42,7 @@ export function CategoriesPage() {
     },
   });
 
+  // Mutação para cadastrar uma nova categoria e invalidar caches relacionados
   const createCategoryMutation = useMutation({
     mutationFn: async () => {
       return api.post('/categories', {
@@ -50,6 +62,7 @@ export function CategoriesPage() {
     },
   });
 
+  // Mutação auxiliar para popular categorias padrão no backend
   const seedCategoriesMutation = useMutation({
     mutationFn: async () => {
       return api.post('/categories/seed-defaults');
@@ -79,6 +92,7 @@ export function CategoriesPage() {
 
   return (
     <div className="space-y-6">
+      {/* Cabeçalho da página com filtro de quantidade no gráfico e botão de criação */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-text-primary tracking-tight">Categorias de Gastos</h1>
@@ -123,6 +137,7 @@ export function CategoriesPage() {
         </div>
       </div>
 
+      {/* Alerta exibido caso a consulta de categorias falhe */}
       {isError && (
         <div className="p-3 rounded-xl border border-danger/30 bg-danger-bg text-danger text-xs">
           Não foi possível carregar as categorias: {(error as Error)?.message || 'erro desconhecido'}
@@ -197,6 +212,7 @@ export function CategoriesPage() {
         ) : (
           <div className="space-y-2.5">
             {categories.map((cat: any) => {
+              // Destaca desvios relevantes (>15% acima ou <-15% abaixo da média trimestral)
               const isAbove = (cat.difference_percent || 0) > 15;
               const isBelow = (cat.difference_percent || 0) < -15;
 

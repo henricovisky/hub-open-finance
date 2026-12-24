@@ -1,3 +1,7 @@
+"""
+Testes dos endpoints de verificação de saúde da API (/api/v1/health) e entrega do SPA na raiz.
+"""
+
 import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,6 +23,7 @@ async def test_health_check_healthy(async_client: AsyncClient):
 @pytest.mark.asyncio
 async def test_health_check_unhealthy(async_client: AsyncClient):
     """Testa o endpoint de healthcheck quando a conexão com o banco falha."""
+    # Simula falha de consulta ao banco injetando uma sessão mockada
     mock_session = AsyncMock(spec=AsyncSession)
     mock_session.execute.side_effect = Exception("Connection lost")
     app.dependency_overrides[get_db_session] = lambda: mock_session
@@ -30,6 +35,7 @@ async def test_health_check_unhealthy(async_client: AsyncClient):
         assert data["status"] == "degraded"
         assert "error: Connection lost" in data["database"]
     finally:
+        # Remove o override para não impactar testes subsequentes
         app.dependency_overrides.pop(get_db_session, None)
 
 

@@ -1,3 +1,8 @@
+/**
+ * @fileoverview Página de Movimentações (Extrato completo de transações).
+ * Suporta visualização em tabela ou Timeline (T-01), filtros por tipo, categoria e
+ * busca textual, categorização inline, ações em lote e painel lateral de detalhes.
+ */
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -25,12 +30,17 @@ import {
 } from 'lucide-react';
 import clsx from 'clsx';
 
+/**
+ * Componente principal da página de Movimentações financeiras.
+ * Centraliza consultas paginadas, filtros combinados, seleção múltipla e mutações de categoria/visibilidade.
+ */
 export function TransactionsPage() {
   const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const { hideValues } = useTheme();
   const { isAdmin } = usePermissions();
 
+  // Estados de modo de visualização, filtros, seleção em lote e painel mestre-detalhe
   const [viewMode, setViewMode] = useState<'list' | 'timeline'>('list');
   const [filterType, setFilterType] = useState('ALL');
   const [categoryFilter, setCategoryFilter] = useState('ALL');
@@ -42,7 +52,7 @@ export function TransactionsPage() {
 
   const context = searchParams.get('context') || 'HOUSEHOLD';
 
-  // Busca lista de transações
+  // Busca lista de transações conforme contexto, tipo, categoria e termo pesquisado
   const { data: txData, isLoading } = useQuery({
     queryKey: ['transactions', context, filterType, categoryFilter, searchQuery],
     queryFn: async () => {
@@ -75,7 +85,7 @@ export function TransactionsPage() {
     },
   });
 
-  // Mutation para atualizar uma transação
+  // Mutação para atualizar categoria ou flag de exclusão em relatórios de uma transação
   const updateTxMutation = useMutation({
     mutationFn: async ({ id, data }: { id: string; data: any }) => {
       return api.patch(`/transactions/${id}`, data);
@@ -86,7 +96,7 @@ export function TransactionsPage() {
     },
   });
 
-  // Mutation para categorização em lote
+  // Mutação para categorização em lote de múltiplas transações selecionadas
   const batchUpdateMutation = useMutation({
     mutationFn: async ({ ids, categoryId }: { ids: string[]; categoryId: string }) => {
       return api.patch('/transactions/bulk', {
@@ -116,6 +126,9 @@ export function TransactionsPage() {
     onClick: () => setSelectedTx(tx),
   }));
 
+  /**
+   * Alterna a seleção em lote entre todas as transações exibidas e nenhuma.
+   */
   const handleSelectAll = () => {
     if (batchSelectedIds.length === transactions.length) {
       setBatchSelectedIds([]);
@@ -124,6 +137,9 @@ export function TransactionsPage() {
     }
   };
 
+  /**
+   * Adiciona ou remove o ID de uma transação da lista de seleção em lote.
+   */
   const toggleSelectOne = (id: string) => {
     setBatchSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
@@ -132,7 +148,7 @@ export function TransactionsPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
+      {/* Cabeçalho da página e alternância Lista / Timeline */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-text-primary tracking-tight">Movimentações</h1>

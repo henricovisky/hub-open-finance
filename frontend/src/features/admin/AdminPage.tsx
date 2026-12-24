@@ -1,3 +1,9 @@
+/**
+ * @fileoverview Página de Administração & Conexões Open Finance.
+ * Centraliza a conexão com bancos via widget Pluggy Connect v2, importação manual
+ * por Item ID, sincronização e remoção de vínculos, classificação de contexto e
+ * visibilidade das contas, matriz de permissões, timeline de auditoria e reset de dados.
+ */
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api/client';
@@ -29,12 +35,18 @@ import {
 } from 'lucide-react';
 import clsx from 'clsx';
 
+/**
+ * Extensão da tipagem global `window` para o script carregado dinamicamente do Pluggy Connect.
+ */
 declare global {
   interface Window {
     PluggyConnect: any;
   }
 }
 
+/**
+ * Representa uma conta bancária, cartão ou investimento retornado pela API para gestão administrativa.
+ */
 interface AccountItem {
   id: string;
   connection_id: string;
@@ -52,6 +64,9 @@ interface AccountItem {
   last_synced_at?: string;
 }
 
+/**
+ * Opções de contexto financeiro atribuíveis a cada conta sincronizada.
+ */
 const CONTEXT_OPTIONS: Array<{
   id: 'HOUSEHOLD' | 'PERSONAL' | 'INVESTMENT' | 'WORK';
   label: string;
@@ -65,8 +80,12 @@ const CONTEXT_OPTIONS: Array<{
   { id: 'WORK', label: 'Trabalho / PJ', icon: Briefcase, colorClass: 'text-amber-600', activeBgClass: 'bg-amber-500/10 text-amber-600 border-amber-500/30' },
 ];
 
+/**
+ * Componente principal da área administrativa e gerenciamento Open Finance.
+ */
 export function AdminPage() {
   const queryClient = useQueryClient();
+  // Estados de controle do widget Pluggy, importação manual, feedback de contas e modal de reset
   const [isConnecting, setIsConnecting] = useState(false);
   const [connectStatus, setConnectStatus] = useState<string | null>(null);
   const [manualItemId, setManualItemId] = useState('');
@@ -75,7 +94,7 @@ export function AdminPage() {
   const [resetConfirmText, setResetConfirmText] = useState('');
   const [resetStatus, setResetStatus] = useState<string | null>(null);
 
-  // 1. Conexões Ativas
+  // 1. Conexões Ativas Open Finance
   const { data: connections = [], isLoading: isConnectionsLoading } = useQuery({
     queryKey: ['admin-connections'],
     queryFn: async () => {
@@ -240,7 +259,10 @@ export function AdminPage() {
     },
   });
 
-  // 8. Carrega e Abre o Pluggy Connect Widget v2
+  /**
+   * 8. Carrega o script do Pluggy Connect Widget v2 sob demanda e inicia o fluxo OAuth/bancário.
+   * Ao concluir, registra o `item_id` no backend e invalida os caches dependentes.
+   */
   const handleOpenPluggyConnect = async () => {
     setIsConnecting(true);
     setConnectStatus('Obtendo token de conexão seguro...');
@@ -337,7 +359,7 @@ export function AdminPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
+      {/* Cabeçalho da página administrativa */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-text-primary tracking-tight flex items-center gap-2">

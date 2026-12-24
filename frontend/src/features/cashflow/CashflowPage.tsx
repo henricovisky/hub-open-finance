@@ -1,3 +1,8 @@
+/**
+ * @fileoverview Página de Fluxo de Caixa (G-01).
+ * Apresenta entradas, saídas e resultado líquido consolidado por granularidade
+ * (mensal, semanal ou diária) com filtro por conta e visualização gráfica/tabular.
+ */
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -11,16 +16,21 @@ import { useTheme } from '@/app/providers/ThemeProvider';
 import { TrendingUp, TrendingDown, DollarSign } from 'lucide-react';
 import clsx from 'clsx';
 
+/**
+ * Componente principal da página de Fluxo de Caixa.
+ * Consulta contas para filtragem e a série temporal agregada conforme período, contexto e granularidade.
+ */
 export function CashflowPage() {
   const [searchParams] = useSearchParams();
   const { hideValues } = useTheme();
+  // Granularidade da série temporal e conta selecionada para filtro
   const [granularity, setGranularity] = useState<'day' | 'week' | 'month'>('month');
   const [accountFilter, setAccountFilter] = useState('all');
 
   const context = searchParams.get('context') || 'HOUSEHOLD';
   const period = searchParams.get('period') || '';
 
-  // Busca lista real de contas para o filtro
+  // Busca lista real de contas para popular a barra de filtros
   const { data: accounts = [] } = useQuery({
     queryKey: ['cashflow-accounts', context],
     queryFn: async () => {
@@ -33,6 +43,7 @@ export function CashflowPage() {
     },
   });
 
+  // Consulta a série de fluxo de caixa e totais do período selecionado
   const { data: seriesData, isLoading } = useQuery({
     queryKey: ['cashflow-page-series', context, period, granularity, accountFilter],
     queryFn: async () => {
@@ -50,9 +61,11 @@ export function CashflowPage() {
     },
   });
 
+  // Extrai totais e pontos com valores padrão seguros para evitar falhas de renderização
   const totals = seriesData?.data?.totals || { income: '0.00', expenses: '0.00', net: '0.00' };
   const points = seriesData?.data?.points || [];
 
+  // Monta opções de chips para filtragem por conta na FilterBar
   const filterOptions = [
     { id: 'all', label: 'Todas as Contas' },
     ...accounts.map((acc: any) => ({
@@ -63,6 +76,7 @@ export function CashflowPage() {
 
   return (
     <div className="space-y-6">
+      {/* Cabeçalho com seletor de granularidade temporal */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-text-primary tracking-tight">Fluxo de Caixa</h1>

@@ -1,11 +1,17 @@
+/**
+ * @file FilterBar.tsx
+ * @description Barra horizontal de filtros em pílulas (tablist) com contadores opcionais e rolagem fluida em telas estreitas.
+ */
 import clsx from 'clsx';
 
+/** Opção individual exibida na barra de filtros. */
 export interface FilterOption {
   id: string;
   label: string;
   count?: number;
 }
 
+/** Props do componente FilterBar. */
 interface FilterBarProps {
   options: FilterOption[];
   selectedId: string;
@@ -13,6 +19,9 @@ interface FilterBarProps {
   className?: string;
 }
 
+/**
+ * Renderiza abas/chips acessíveis (`role="tablist"`) destacando a opção ativa e exibindo badges de contagem.
+ */
 export function FilterBar({ options, selectedId, onSelect, className }: FilterBarProps) {
   return (
     <div

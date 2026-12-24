@@ -1,3 +1,11 @@
+"""
+Rotas de consulta e configuração de contas financeiras (`/api/v1/accounts`).
+
+Gerencia listagem com isolamento RBAC (ADMIN vs MEMBER), consulta individual
+sem vazamento de existência de contas não autorizadas e atualização de contexto
+ou visibilidade (`is_hidden`, `is_active`).
+"""
+
 import uuid
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -44,18 +52,21 @@ async def list_accounts(
     """
     stmt = select(Account).options(selectinload(Account.card))
 
+    # Filtra contas inativas e ocultas por padrão para preservar a limpeza da UI
     if not include_inactive:
         stmt = stmt.where(Account.is_active.is_(True))
 
     if not include_hidden:
         stmt = stmt.where(Account.is_hidden.is_(False))
 
+    # Contexto CONSOLIDATED/ALL não restringe owner_context
     if context and context != FinancialContext.CONSOLIDATED:
         stmt = stmt.where(Account.owner_context == context)
 
     if account_type:
         stmt = stmt.where(Account.type == account_type)
 
+    # Aplica matriz de permissões por conta quando o usuário não é ADMIN
     authorized_ids = await get_authorized_account_ids(db, current_user)
     if authorized_ids is not None:
         if not authorized_ids:
@@ -103,6 +114,7 @@ async def update_account(
     db: AsyncSession = Depends(get_db_session),
 ):
     """Atualiza metadados e contexto da conta (Casa vs Pessoal). Restrito ao ADMIN."""
+    # Validação explícita porque a dependência aceita X-Hermes-Token além de JWT
     if current_user.role != UserRole.ADMIN:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -135,6 +147,7 @@ async def update_account(
     if payload.is_hidden is not None:
         account.is_hidden = payload.is_hidden
 
+    # Recarrega com relacionamento `card` populado para serialização completa da resposta
     await db.commit()
     stmt_reload = select(Account).where(Account.id == account.id).options(selectinload(Account.card))
     account = (await db.execute(stmt_reload)).scalar_one()

@@ -1,3 +1,7 @@
+/**
+ * @file AppShell.tsx
+ * @description Layout estrutural responsivo (Sidebar desktop, NavigationRail tablet, BottomNav mobile, TopBar, busca global e tela de bloqueio por inatividade).
+ */
 import { useState, useEffect } from 'react';
 import { Outlet } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
@@ -8,18 +12,24 @@ import { GlobalSearchModal } from './GlobalSearchModal';
 import { useAuth } from '@/app/providers/AuthProvider';
 import { Lock, KeyRound } from 'lucide-react';
 
+/**
+ * Shell principal das rotas autenticadas.
+ * Adapta a navegação conforme os breakpoints responsivos e exibe overlay de desbloqueio quando a sessão é travada por inatividade.
+ */
 export function AppShell() {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const { isLocked, unlock, user } = useAuth();
   const [unlockPassword, setUnlockPassword] = useState('');
   const [unlockError, setUnlockError] = useState('');
 
+  // Escuta evento customizado disparado pelo atalho global Ctrl/Cmd+K para abrir a busca rápida
   useEffect(() => {
     const handleCustomSearch = () => setIsSearchOpen(true);
     window.addEventListener('open:search', handleCustomSearch);
     return () => window.removeEventListener('open:search', handleCustomSearch);
   }, []);
 
+  /** Valida preenchimento do campo e libera a tela de bloqueio local. */
   const handleUnlock = (e: React.FormEvent) => {
     e.preventDefault();
     if (!unlockPassword) {

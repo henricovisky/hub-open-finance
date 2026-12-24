@@ -1,3 +1,8 @@
+"""
+Testes de sincronização e consulta de investimentos, faturas de cartão e patrimônio líquido (/wealth/summary),
+cobrindo heurísticas de classificação de ativos, resiliência a HTTP 404 da Pluggy e controle RBAC.
+"""
+
 import uuid
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -276,7 +281,7 @@ async def test_wealth_endpoints_and_rbac_visibility(
     test_db_session.add_all([bill_house, inv_personal])
     await test_db_session.commit()
 
-    # Gera snapshot
+    # Gera snapshot consolidado para o dia corrente antes das consultas de patrimônio
     await SyncService.generate_daily_wealth_snapshot(test_db_session)
 
     # 3. Teste como Administrador

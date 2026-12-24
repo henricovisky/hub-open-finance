@@ -1,3 +1,11 @@
+"""
+Rotas de autenticação e ciclo de vida de sessão (`/api/v1/auth`).
+
+Implementa login com credenciais, rotação de refresh token (via payload JSON ou
+cookie HttpOnly), encerramento de sessão com revogação no banco e consulta ao
+perfil autenticado.
+"""
+
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,6 +23,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 def _set_auth_cookies(response: Response, access_token: str, refresh_token: str) -> None:
     """Configura cookies seguros HttpOnly para prevenção contra XSS."""
+    # Flag Secure habilitada apenas em produção (HTTPS) para não bloquear desenvolvimento local HTTP
     is_prod = settings.APP_ENV == "production"
 
     response.set_cookie(
@@ -75,6 +84,7 @@ async def refresh_token(
     db: AsyncSession = Depends(get_db_session),
 ):
     """Rotaciona o refresh token gerando um novo par de tokens válidos."""
+    # Prioriza token enviado no corpo JSON e faz fallback para cookie HttpOnly
     token = None
     if payload and payload.refresh_token:
         token = payload.refresh_token
@@ -110,6 +120,7 @@ async def logout(
     db: AsyncSession = Depends(get_db_session),
 ):
     """Encerra a sessão revogando o refresh token e limpando os cookies."""
+    # Permite encerrar a sessão mesmo quando o refresh token vem apenas no cookie
     token = None
     if payload and payload.refresh_token:
         token = payload.refresh_token

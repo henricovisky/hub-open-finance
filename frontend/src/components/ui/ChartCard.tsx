@@ -1,8 +1,13 @@
+/**
+ * @file ChartCard.tsx
+ * @description Contêiner padrão para gráficos e visualizações analíticas com estados de carregamento, erro, vazio, insight e alternância gráfico/tabela.
+ */
 import React, { useState } from 'react';
 import { BarChart3, Table, AlertCircle, Sparkles, RefreshCw } from 'lucide-react';
 import { Skeleton } from './Skeleton';
 import clsx from 'clsx';
 
+/** Props do componente ChartCard. */
 interface ChartCardProps {
   title: string;
   subtitle?: string;
@@ -20,6 +25,10 @@ interface ChartCardProps {
   className?: string;
 }
 
+/**
+ * Padroniza cabeçalho, badge de dados parciais, faixa de insight e troca acessível
+ * entre a visualização gráfica (`children`) e a alternativa tabular (`tableAlternative`).
+ */
 export function ChartCard({
   title,
   subtitle,

@@ -1,8 +1,13 @@
+/**
+ * @file WeeklyPulseCharts.tsx
+ * @description Trio de gráficos do pulso semanal e comparativo mensal (Modo Foco v2.2), aplicando destaque seletivo de cor e linhas de referência (teto/média).
+ */
 import { useMemo } from 'react';
 import { BaseChart } from './BaseChart';
 import { formatCompactMoney, formatMoney } from '@/lib/format';
 import { useTheme } from '@/app/providers/ThemeProvider';
 
+/** Ponto diário da semana corrente (Seg–Dom). */
 export interface WeeklyDayPoint {
   date: string;
   weekday: string;
@@ -12,6 +17,7 @@ export interface WeeklyDayPoint {
   is_future: boolean;
 }
 
+/** Ponto agregado semanal para a tendência de 4 semanas. */
 export interface WeeklyTrendPoint {
   label: string;
   start_date: string;
@@ -20,6 +26,7 @@ export interface WeeklyTrendPoint {
   is_current: boolean;
 }
 
+/** Ponto mensal para comparativo de despesas contra a média trimestral. */
 export interface MonthlyComparePoint {
   month: string; // YYYY-MM
   income: string | number;
@@ -29,6 +36,7 @@ export interface MonthlyComparePoint {
 
 const MONTH_NAMES_PT = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 
+/** Converte "YYYY-MM" na abreviação do mês em português. */
 function formatMonthLabel(ym: string): string {
   const parts = ym.split('-');
   if (parts.length !== 2) return ym;
@@ -51,6 +59,7 @@ export function WeeklyDailyBars({
 }) {
   const { resolvedTheme, hideValues } = useTheme();
 
+  // Monta opções ECharts com destaque visual exclusivo para o dia atual e markLine opcional da cota diária
   const options = useMemo(() => {
     const isDark = resolvedTheme === 'dark';
     const textColor = isDark ? '#94a3b8' : '#64748b';
@@ -152,6 +161,7 @@ export function WeeklyFourWeekTrend({
 }) {
   const { resolvedTheme, hideValues } = useTheme();
 
+  // Garante escala Y suficiente para não cortar a linha de teto semanal acima das barras
   const options = useMemo(() => {
     const isDark = resolvedTheme === 'dark';
     const textColor = isDark ? '#94a3b8' : '#64748b';
@@ -252,6 +262,7 @@ export function MonthlyThreeMonthComparison({
 }) {
   const { resolvedTheme, hideValues } = useTheme();
 
+  // Destaca a barra do mês atual em vermelho se superar a média 3m em mais de 10%
   const options = useMemo(() => {
     const isDark = resolvedTheme === 'dark';
     const textColor = isDark ? '#94a3b8' : '#64748b';

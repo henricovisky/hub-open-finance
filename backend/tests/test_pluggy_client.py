@@ -1,3 +1,12 @@
+"""
+Testes unitários do cliente HTTP da Pluggy (PluggyAuthManager e PluggyClient):
+- Cache de API Key em memória
+- Renovação automática em HTTP 401
+- Falha imediata em HTTP 403 e tratamento de rate limit (429)
+- Retentativa em falhas transitórias 5xx
+- Paginação por cursor na API v2 (/v2/transactions) e tolerância dos schemas a campos ausentes
+"""
+
 import asyncio
 from datetime import datetime
 from decimal import Decimal
@@ -132,7 +141,7 @@ async def test_transactions_v2_cursor_pagination_iterator():
                 "next": None,
             },
         )
-        # Chamada 1: sem cursor -> retorna next: "cursor-abc"
+        # Chamada 1: primeira página retorna cursor opaco "cursor-abc"
         respx_mock.get("/v2/transactions", params={"accountId": "acc-1"}).respond(
             200,
             json={

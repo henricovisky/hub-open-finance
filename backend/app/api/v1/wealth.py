@@ -1,3 +1,11 @@
+"""
+Rotas de patrimônio líquido consolidado e série histórica (`/api/v1/wealth`).
+
+Expõe o resumo patrimonial do dia (garantindo a geração do snapshot diário
+quando ausente) e a evolução histórica de snapshots com segregação de
+privacidade entre contexto familiar (HOUSEHOLD) e pessoal (PERSONAL).
+"""
+
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import List, Optional
@@ -27,7 +35,7 @@ async def get_wealth_summary(
     - Administrador: visualiza consolidado total (Casa + Pessoal).
     - Membro: visualiza exclusivamente a parcela conjunta (Casa), preservando privacidade.
     """
-    # Garante snapshot atualizado
+    # Garante que o snapshot de hoje exista antes de montar a resposta do resumo
     today = date.today()
     stmt = (
         select(WealthSnapshot)

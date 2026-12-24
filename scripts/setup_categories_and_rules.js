@@ -18,6 +18,7 @@ const ACCOUNT_RENAME_MAP = {
   'abdf204d-0e4b-40eb-ba1d-3fa9d873559a': 'XP / Rico Custódia (Tracking)',
 };
 
+// Estrutura inicial completa de grupos e categorias de despesa/receita em Português
 const CATEGORY_STRUCTURE = [
   {
     group: 'Moradia & Contas da Casa',
@@ -86,6 +87,7 @@ const CATEGORY_STRUCTURE = [
   },
 ];
 
+// Regras iniciais de correspondência textual (imported_payee ou notes) para categorização automática
 const RULES_DEFINITION = [
   // Moradia
   { pattern: 'ENERGETICA DO CEARA', category: 'Energia Elétrica (Enel)' },
@@ -147,6 +149,12 @@ const RULES_DEFINITION = [
   { pattern: 'TED APLICAÇÃO FUNDO', category: 'Aportes em Bolsa e Fundos' },
 ];
 
+/**
+ * Inicializa a conexão com o Actual Budget, renomeia contas, cria grupos/categorias,
+ * registra regras automáticas e categoriza transações históricas em lote.
+ *
+ * @param {string} password Senha de acesso ao servidor local do Actual Budget.
+ */
 async function run(password) {
   const tmpDir = path.join(__dirname, 'tmp_api_data');
   if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir);

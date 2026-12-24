@@ -1,3 +1,11 @@
+"""
+Endpoint receptor de webhooks da Pluggy (`/api/v1/webhooks`).
+
+Valida o segredo compartilhado em tempo constante, persiste o evento com
+deduplicação idempotente (`event_id`) antes de responder HTTP 202 e agenda o
+processamento assíncrono em segundo plano.
+"""
+
 import secrets
 import uuid
 from typing import Any, Dict
@@ -17,6 +25,7 @@ def verify_webhook_secret(
 ) -> None:
     """Valida o segredo do webhook com comparação em tempo constante."""
     expected_secret = settings.PLUGGY_WEBHOOK_SECRET
+    # Em ambiente sem segredo configurado, aceita o recebimento (ex.: desenvolvimento local)
     if not expected_secret:
         return  # Em desenvolvimento sem segredo configurado
 
@@ -62,6 +71,7 @@ async def handle_pluggy_webhook(
         payload=payload,
     )
 
+    # Só agenda processamento em segundo plano na primeira entrega do event_id
     if is_new:
         # Processa o evento em background ou imediatamente na sessão
         background_tasks.add_task(

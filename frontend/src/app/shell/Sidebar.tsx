@@ -1,3 +1,7 @@
+/**
+ * @file Sidebar.tsx
+ * @description Barra lateral completa para telas desktop (>= 1024px) com divulgação progressiva entre rotas essenciais e ferramentas avançadas.
+ */
 import { useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { MAIN_NAV_ITEMS } from './navItems';
@@ -5,15 +9,19 @@ import { usePermissions } from '@/lib/permissions';
 import { ShieldCheck, Wallet, ChevronDown, ChevronRight } from 'lucide-react';
 import clsx from 'clsx';
 
+/**
+ * Renderiza o menu lateral fixo em viewports >= lg, preservando contexto e período na troca de páginas.
+ */
 export function Sidebar() {
   const { isAdmin, canAccessFeature } = usePermissions();
   const location = useLocation();
 
-  // Preserva os query params (context e period) ao navegar entre abas!
+  // Preserva os query params (context e period) ao navegar entre abas
   const preserveParams = (path: string) => {
     return `${path}${location.search}`;
   };
 
+  // Filtra itens conforme restrições de admin e flags de funcionalidade
   const visibleItems = MAIN_NAV_ITEMS.filter((item) => {
     if (item.requireAdmin && !isAdmin) return false;
     if (item.feature && !canAccessFeature(item.feature)) return false;
@@ -29,7 +37,7 @@ export function Sidebar() {
 
   return (
     <aside className="hidden lg:flex flex-col w-60 h-screen sticky top-0 bg-surface border-r border-border shrink-0 select-none">
-      {/* Brand Header */}
+      {/* Cabeçalho da marca */}
       <div className="h-14 flex items-center gap-2.5 px-5 border-b border-border">
         <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center text-white shadow-subtle">
           <Wallet className="w-4 h-4" />
@@ -40,7 +48,7 @@ export function Sidebar() {
         </div>
       </div>
 
-      {/* Navigation List */}
+      {/* Lista de navegação */}
       <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-4" aria-label="Navegação principal">
         {/* 4 Itens Essenciais */}
         <div className="space-y-1">
@@ -119,7 +127,7 @@ export function Sidebar() {
         )}
       </nav>
 
-      {/* Footer Info */}
+      {/* Rodapé com indicador de status e versão */}
       <div className="p-3 border-t border-border">
         <div className="flex items-center justify-between text-[11px] text-text-muted px-2 py-1 bg-surface-2 rounded-md">
           <span className="flex items-center gap-1.5">

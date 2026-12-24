@@ -1,3 +1,11 @@
+"""
+Serviço de autenticação, gestão de sessões e rotação de tokens.
+
+Centraliza validação de credenciais (Argon2/bcrypt), emissão de Access Token
+JWT de curta duração, persistência de Refresh Token via hash SHA-256 com uso
+único (rotação) e registro de eventos de segurança em `AuditLog`.
+"""
+
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Tuple
@@ -25,6 +33,7 @@ class AuthService:
         password: str,
     ) -> Optional[User]:
         """Verifica credenciais e retorna o usuário ativo autenticado."""
+        # Normaliza e-mail para busca insensível a maiúsculas/espaços
         stmt = select(User).where(User.email == email.lower().strip())
         result = await db.execute(stmt)
         user = result.scalar_one_or_none()
@@ -99,6 +108,7 @@ class AuthService:
         token_hash = hash_refresh_token(raw_refresh_token)
         now = datetime.now(timezone.utc)
 
+        # Busca apenas sessões ativas, não revogadas, não expiradas e de usuário ativo
         stmt = (
             select(UserSession, User)
             .join(User, UserSession.user_id == User.id)
@@ -120,7 +130,7 @@ class AuthService:
 
         old_session, user = row
 
-        # Revoga a sessão antiga imediatamente
+        # Revoga a sessão antiga imediatamente (impede reutilização / replay de refresh token)
         old_session.revoked_at = now
 
         # Cria nova sessão rotacionada

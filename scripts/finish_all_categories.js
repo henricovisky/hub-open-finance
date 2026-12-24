@@ -1,7 +1,16 @@
+/**
+ * Script legado de varredura final no Actual Budget para atribuir categorias residuais
+ * às transações que permaneceram sem classificação após as rodadas principais de regras.
+ */
+
 const actual = require('@actual-app/api');
 const path = require('path');
 const fs = require('fs');
 
+/**
+ * Percorre todas as transações não categorizadas, aplica regras de fallback por palavra-chave
+ * (ou Pix avulso como padrão) e sincroniza o orçamento com o servidor local.
+ */
 async function run() {
   const tmpDir = path.join(__dirname, 'tmp_api_data');
   if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir);

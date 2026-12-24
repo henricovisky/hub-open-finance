@@ -1,3 +1,7 @@
+/**
+ * @file navItems.ts
+ * @description Catálogo central de itens de navegação (desktop, rail e barra inferior móvel) com agrupamento por prioridade e regras de permissão.
+ */
 import {
   LayoutDashboard,
   TrendingUp,
@@ -11,6 +15,7 @@ import {
   Settings,
 } from 'lucide-react';
 
+/** Definição estruturada de uma entrada de navegação da plataforma. */
 export interface NavItem {
   id: string;
   label: string;
@@ -42,6 +47,7 @@ export const MAIN_NAV_ITEMS: NavItem[] = [
   { id: 'admin', label: 'Conexões & Admin', path: '/admin', icon: Settings, requireAdmin: true, group: 'more' },
 ];
 
+/** Itens fixos exibidos diretamente na barra inferior móvel (< 640px). */
 export const BOTTOM_NAV_PRIMARY: NavItem[] = [
   { id: 'overview', label: 'Resumo', path: '/', icon: LayoutDashboard },
   { id: 'transactions', label: 'Extrato', path: '/transacoes', icon: ArrowLeftRight },

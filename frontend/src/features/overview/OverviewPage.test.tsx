@@ -1,3 +1,8 @@
+/**
+ * @fileoverview Testes unitários e de integração da página OverviewPage (Modo Foco Visual).
+ * Valida a renderização dos 3 atos narrativos, o teto semanal limitado pelo saldo
+ * e o fluxo do modal rápido de visibilidade de contas com chamada PATCH.
+ */
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, cleanup } from '@testing-library/react';
@@ -6,13 +11,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { OverviewPage } from './OverviewPage';
 import { api } from '@/lib/api/client';
 
-// Mock ECharts wrapper para ambiente jsdom
+// Mock do wrapper ECharts para execução determinística em ambiente jsdom (sem canvas real)
 vi.mock('@/components/charts/BaseChart', () => ({
   BaseChart: ({ ariaLabel }: { ariaLabel?: string }) => (
     <div data-testid="mock-chart" aria-label={ariaLabel} />
   ),
 }));
 
+// Mock do cliente HTTP para simular respostas da API sem dependência de backend
 vi.mock('@/lib/api/client', () => ({
   api: {
     get: vi.fn(),
@@ -22,6 +28,7 @@ vi.mock('@/lib/api/client', () => ({
 }));
 
 describe('OverviewPage (Modo Foco Visual v2.1)', () => {
+  // Reinicia DOM e mocks antes de cada cenário e define respostas padrão da API
   beforeEach(() => {
     cleanup();
     vi.clearAllMocks();

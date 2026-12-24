@@ -1,3 +1,8 @@
+"""
+Testes do receptor e processador de webhooks da Pluggy (/api/v1/webhooks/pluggy),
+validando autenticação por segredo compartilhado, idempotência e transição de status.
+"""
+
 import pytest
 import respx
 from httpx import AsyncClient, Response
@@ -33,6 +38,7 @@ async def test_webhook_secret_validation(async_client: AsyncClient, test_db_sess
         assert resp_ok.json()["is_duplicate"] is False
 
     finally:
+        # Restaura a configuração original mesmo em caso de falha nas asserções
         settings.PLUGGY_WEBHOOK_SECRET = orig_secret
 
 
@@ -87,7 +93,7 @@ async def test_webhook_processing_dispatches_status_and_sync(async_client: Async
     with respx.mock(base_url="https://api.pluggy.ai", assert_all_called=False) as respx_mock:
         respx_mock.post("/auth").respond(200, json={"apiKey": "mock-api-key"})
 
-        # Executa processamento
+        # Executa processamento utilizando cliente Pluggy mockado
         from app.core.pluggy import get_pluggy_auth_manager
         from app.integrations.pluggy import PluggyClient
         client = PluggyClient(client_id="id", client_secret="sec", auth_manager=get_pluggy_auth_manager())

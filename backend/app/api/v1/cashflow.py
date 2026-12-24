@@ -1,3 +1,11 @@
+"""
+Rotas da série temporal de fluxo de caixa (`/api/v1/cashflow`).
+
+Agrega receitas, despesas e saldo líquido/acumulado por granularidade diária,
+semanal ou mensal (gráfico G-01), preenchendo períodos sem movimento e
+reportando metadados de defasagem (`is_stale`).
+"""
+
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Dict, List, Optional
@@ -17,6 +25,7 @@ router = APIRouter(prefix="/cashflow", tags=["cashflow"])
 
 
 async def _check_stale_accounts(db: AsyncSession, authorized_acc_ids: Optional[List] = None) -> tuple[bool, Optional[datetime]]:
+    """Verifica se a sincronização mais recente das contas visíveis ultrapassou 24 horas."""
     stmt = select(func.max(Account.last_synced_at)).where(Account.is_hidden.is_(False))
     if authorized_acc_ids is not None:
         stmt = stmt.where(Account.id.in_(authorized_acc_ids))
@@ -24,6 +33,7 @@ async def _check_stale_accounts(db: AsyncSession, authorized_acc_ids: Optional[L
     latest_sync = res.scalar_one_or_none()
     if not latest_sync:
         return False, None
+    # Define janela temporal conforme granularidade (prioriza from/to explícitos, depois period YYYY-MM)
     now = datetime.now(timezone.utc)
     latest_utc = latest_sync if latest_sync.tzinfo else latest_sync.replace(tzinfo=timezone.utc)
     is_stale = (now - latest_utc) > timedelta(hours=24)
@@ -46,6 +56,7 @@ async def get_cashflow_series(
     Conforme 04 Adendo de API §1.
     """
     authorized_acc_ids = await get_authorized_account_ids(db, current_user)
+    # Retorna estrutura vazia válida com status NO_PERMISSION quando MEMBER não possui contas liberadas
     if authorized_acc_ids is not None and not authorized_acc_ids:
         now_iso = datetime.now(timezone.utc).isoformat()
         return {
@@ -65,6 +76,7 @@ async def get_cashflow_series(
             "insight": None,
         }
 
+    # Define janela temporal conforme granularidade (prioriza from/to explícitos, depois period YYYY-MM)
     now = datetime.now(timezone.utc)
     if granularity == "month":
         if from_date and isinstance(from_date, date) and to_date and isinstance(to_date, date):

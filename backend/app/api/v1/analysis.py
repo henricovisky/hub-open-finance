@@ -1,3 +1,12 @@
+"""
+Rotas do planejador financeiro — Fase 1 (`/api/v1/analysis`).
+
+Fornece análises estratégicas e diagnósticos acionáveis para o usuário e para o
+agente Hermes: reserva de emergência, patrimônio líquido com série mensal,
+taxa de poupança, alertas de anomalias/vencimentos e fechamento mensal pronto
+para envio no Telegram (somente leitura, sem disparar mensagens).
+"""
+
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from typing import List, Optional, Tuple
@@ -23,16 +32,19 @@ BILL_OPEN_STATUSES = ("OPEN", "CLOSED", "OVERDUE")
 
 
 def _month_start(d: date) -> date:
+    """Retorna o primeiro dia do mês da data informada."""
     return d.replace(day=1)
 
 
 def _add_months(d: date, months: int) -> date:
+    """Desloca uma data em `months` meses (positivo ou negativo), sempre no dia 1."""
     total = (d.year * 12 + (d.month - 1)) + months
     year, month = divmod(total, 12)
     return date(year, month + 1, 1)
 
 
 def _as_utc_start(d: date) -> datetime:
+    """Converte uma `date` para `datetime` UTC às 00:00:00."""
     return datetime.combine(d, time.min, tzinfo=timezone.utc)
 
 
@@ -44,12 +56,14 @@ def _context_scope(current_user: User) -> Optional[FinancialContext]:
 
 
 def _scope_account(query, ctx: Optional[FinancialContext]):
+    """Aplica filtro de `owner_context` na query de contas quando o escopo está restrito."""
     if ctx is not None:
         query = query.where(Account.owner_context == ctx)
     return query
 
 
 def _to_decimal(value) -> Decimal:
+    """Converte valores numéricos ou nulos para `Decimal` seguro."""
     if value is None:
         return Decimal("0.00")
     if isinstance(value, Decimal):
@@ -58,6 +72,7 @@ def _to_decimal(value) -> Decimal:
 
 
 async def _cash_balance(db: AsyncSession, ctx: Optional[FinancialContext]) -> Decimal:
+    """Soma o saldo líquido atual das contas bancárias ativas e visíveis no escopo."""
     stmt = select(func.coalesce(func.sum(Account.current_balance), 0)).select_from(Account).where(
         Account.is_active.is_(True),
         Account.is_hidden.is_(False),
@@ -72,6 +87,7 @@ async def _investments_balance(
     ctx: Optional[FinancialContext],
     classes: Optional[Tuple[str, ...]] = None,
 ) -> Decimal:
+    """Soma o saldo de investimentos em contas visíveis, opcionalmente filtrado por classes."""
     stmt = (
         select(func.coalesce(func.sum(Investment.balance), 0))
         .select_from(Investment)
@@ -87,6 +103,7 @@ async def _investments_balance(
 
 
 async def _credit_card_debt(db: AsyncSession, ctx: Optional[FinancialContext]) -> Decimal:
+    """Calcula a dívida em aberto de faturas de cartão não ocultas no escopo informado."""
     stmt = select(Bill).options(selectinload(Bill.account)).where(Bill.status.in_(BILL_OPEN_STATUSES))
     bills = (await db.execute(stmt)).scalars().all()
     total = Decimal("0.00")
@@ -314,14 +331,17 @@ from app.schemas.analysis import (
 
 
 def _month_bounds(month_start: date):
+    """Retorna os limites `[início, início_do_próximo_mês)` para um mês."""
     return month_start, _add_months(month_start, 1)
 
 
 def _month_key(d: date) -> str:
+    """Formata uma data como chave mensal `YYYY-MM`."""
     return d.strftime("%Y-%m")
 
 
 async def _fetch_tx_rows(db: AsyncSession, ctx, start: date, end: date):
+    """Busca receitas e despesas efetivadas, não deletadas e não ignoradas no intervalo `[start, end)`."""
     stmt = (
         select(Transaction, Category.id, Category.name)
         .select_from(Transaction)
@@ -344,6 +364,7 @@ async def _fetch_tx_rows(db: AsyncSession, ctx, start: date, end: date):
 
 
 def _summarize_month(rows) -> Tuple[Decimal, Decimal]:
+    """Totaliza receitas e despesas positivas a partir das linhas de transações do mês."""
     income = Decimal("0.00")
     expenses = Decimal("0.00")
     for tx, _cid, _cname in rows:
@@ -358,12 +379,14 @@ def _summarize_month(rows) -> Tuple[Decimal, Decimal]:
 
 
 def _rate_pct(savings: Decimal, income: Decimal) -> Optional[float]:
+    """Calcula a taxa percentual de poupança ou retorna None se não houver renda positiva."""
     if income <= 0:
         return None
     return float((savings / income * 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
 
 
 def _pct_text(value: Optional[float]) -> str:
+    """Formata percentual em pt-BR (vírgula decimal) ou indica ausência de renda."""
     return "sem renda registrada" if value is None else f"{value:.1f}%".replace(".", ",")
 
 
@@ -423,6 +446,7 @@ async def get_savings_rate(
 
 
 def _normalize_description(text: str) -> str:
+    """Padroniza a descrição da transação para comparar assinaturas/recorrências entre meses."""
     cleaned = re.sub(r"\s+", " ", (text or "").strip().upper())
     return cleaned[:80]
 
@@ -594,6 +618,7 @@ async def get_alerts(
 
 
 def _parse_month(value: Optional[str], today: date) -> date:
+    """Valida e converte parâmetro `YYYY-MM`, bloqueando meses futuros e adotando o último fechado por padrão."""
     if not value:
         return _add_months(_month_start(today), -1)  # último mês fechado por padrão
     try:

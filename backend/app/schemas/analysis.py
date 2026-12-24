@@ -1,3 +1,10 @@
+"""
+Schemas Pydantic de resposta para o módulo de planejamento e análise financeira.
+
+Cobre diagnósticos de reserva de emergência, evolução do patrimônio líquido,
+taxa de poupança mensal, alertas proativos e fechamento mensal formatado.
+"""
+
 from datetime import date
 from decimal import Decimal
 from typing import List, Optional
@@ -24,6 +31,8 @@ class EmergencyReserveResponse(BaseModel):
 
 
 class NetWorthMonth(BaseModel):
+    """Ponto mensal da série histórica de patrimônio líquido com variação em relação ao mês anterior."""
+
     month: str
     snapshot_date: date
     cash_balance: Decimal
@@ -50,6 +59,8 @@ class NetWorthResponse(BaseModel):
 
 
 class SavingsMonth(BaseModel):
+    """Resumo mensal de receitas, despesas, saldo líquido e taxa de poupança (%)."""
+
     month: str
     is_partial: bool
     income: Decimal
@@ -59,6 +70,8 @@ class SavingsMonth(BaseModel):
 
 
 class SavingsRateResponse(BaseModel):
+    """Série histórica e média da taxa de poupança no horizonte consultado."""
+
     reference_date: date
     months: int
     series: List[SavingsMonth]
@@ -67,6 +80,8 @@ class SavingsRateResponse(BaseModel):
 
 
 class AnalysisAlert(BaseModel):
+    """Alerta financeiro gerado automaticamente a partir de anomalias, metas ou vencimentos."""
+
     type: str
     severity: str
     title: str
@@ -76,12 +91,16 @@ class AnalysisAlert(BaseModel):
 
 
 class AlertsResponse(BaseModel):
+    """Lista consolidada de alertas ativos e contagem agrupada por tipo."""
+
     reference_date: date
     alerts: List[AnalysisAlert]
     counts_by_type: dict
 
 
 class MonthlyClosingResponse(BaseModel):
+    """Resumo executivo de fechamento mensal, incluindo texto pronto para envio ao Telegram."""
+
     month: str
     is_partial: bool
     income: Decimal

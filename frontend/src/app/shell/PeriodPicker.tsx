@@ -1,14 +1,23 @@
+/**
+ * @file PeriodPicker.tsx
+ * @description Seletor mensal (YYYY-MM) sincronizado com o query param ?period= e atalho rápido "Hoje" para retornar ao mês corrente.
+ */
 import { useSearchParams } from 'react-router-dom';
 import { getCurrentPeriod, getPreviousPeriod, getNextPeriod, formatPeriod } from '@/lib/dates';
 import { ChevronLeft, ChevronRight, Calendar } from 'lucide-react';
 import clsx from 'clsx';
 
+/**
+ * Permite navegar entre meses anteriores/posteriores preservando os demais parâmetros da URL.
+ */
 export function PeriodPicker({ className }: { className?: string }) {
   const [searchParams, setSearchParams] = useSearchParams();
 
+  // Usa o mês corrente como fallback caso ?period= não esteja presente na URL
   const currentPeriod = searchParams.get('period') || getCurrentPeriod();
   const isCurrentMonth = currentPeriod === getCurrentPeriod();
 
+  /** Atualiza ?period= na URL sem empilhar entradas no histórico do navegador. */
   const setPeriod = (p: string) => {
     const nextParams = new URLSearchParams(searchParams);
     nextParams.set('period', p);

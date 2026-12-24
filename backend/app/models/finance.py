@@ -1,3 +1,10 @@
+"""
+Modelos ORM do núcleo financeiro: contas, cartões, categorias e transações.
+
+Representa a camada transacional sincronizada do Open Finance e enriquecida com
+contexto (`HOUSEHOLD`, `PERSONAL`, etc.), categorização orçamentária e flags analíticas.
+"""
+
 import enum
 import uuid
 from datetime import datetime, timezone
@@ -10,6 +17,7 @@ from app.models.base import Base, FinancialContext, TimestampMixin
 
 
 class AccountType(str, enum.Enum):
+    """Tipos principais de conta financeira suportados pela plataforma."""
     BANK = "BANK"
     CREDIT = "CREDIT"
     INVESTMENT = "INVESTMENT"
@@ -17,6 +25,7 @@ class AccountType(str, enum.Enum):
 
 
 class TransactionType(str, enum.Enum):
+    """Classificação normalizada da natureza de uma movimentação."""
     INCOME = "INCOME"
     EXPENSE = "EXPENSE"
     TRANSFER = "TRANSFER"
@@ -26,6 +35,7 @@ class TransactionType(str, enum.Enum):
 
 
 class TransactionStatus(str, enum.Enum):
+    """Ciclo de liquidação da transação."""
     PENDING = "PENDING"
     POSTED = "POSTED"
     CANCELED = "CANCELED"
@@ -33,7 +43,15 @@ class TransactionStatus(str, enum.Enum):
 
 
 class Account(Base, TimestampMixin):
-    """Conta bancária, carteira de investimento ou cartão de crédito."""
+    """
+    Conta bancária, carteira de investimento ou cartão de crédito.
+
+    Colunas e índices relevantes:
+        - `connection_id`: FK indexada para `financial_connections.id`.
+        - `pluggy_account_id`: ID externo único indexado para idempotência do sync.
+        - `owner_context`: Contexto padrão herdado pelas transações da conta.
+        - `is_hidden`: Oculta contas secundárias/arquivadas das visões padrão do dashboard.
+    """
     __tablename__ = "accounts"
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -65,7 +83,7 @@ class Account(Base, TimestampMixin):
     source_updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     last_synced_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
-    # Relacionamentos
+    # Relacionamentos com cascata para remoção consistente de dados dependentes
     connection = relationship("FinancialConnection", back_populates="accounts")
     card: Mapped[Optional["Card"]] = relationship(
         "Card",
@@ -83,7 +101,11 @@ class Account(Base, TimestampMixin):
 
 
 class Card(Base, TimestampMixin):
-    """Metadados de cartão de crédito vinculado a uma conta do tipo CREDIT."""
+    """
+    Metadados de cartão de crédito vinculado a uma conta do tipo CREDIT.
+
+    Invariante: relação 1:1 garantida pela restrição `unique=True` em `account_id`.
+    """
     __tablename__ = "cards"
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -104,12 +126,20 @@ class Card(Base, TimestampMixin):
     limit_amount: Mapped[Optional[Decimal]] = mapped_column(Numeric(18, 2), nullable=True)
     available_limit: Mapped[Optional[Decimal]] = mapped_column(Numeric(18, 2), nullable=True)
 
+    # Relacionamentos 1:1 com Account e 1:N com faturas (Bill)
     account: Mapped["Account"] = relationship("Account", back_populates="card")
     bills = relationship("Bill", back_populates="card")
 
 
 class Category(Base, TimestampMixin):
-    """Categorias financeiras por contexto (Casa / Pessoal)."""
+    """
+    Categorias financeiras por contexto (Casa / Pessoal) com meta mensal de orçamento.
+
+    Campos chave:
+        - `parent_id`: Auto-referência opcional para hierarquia de subcategorias (`SET NULL`).
+        - `budget_amount`: Teto mensal planejado usado nos painéis de orçamento e pulso semanal.
+        - `is_essential`: Diferencia despesas essenciais (base para reserva de emergência) de estilo de vida.
+    """
     __tablename__ = "categories"
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -143,7 +173,13 @@ class Category(Base, TimestampMixin):
 
 
 class Transaction(Base):
-    """Movimentação financeira unificada e normalizada."""
+    """
+    Movimentação financeira unificada e normalizada.
+
+    Índices:
+        - `account_id`, `pluggy_transaction_id` (unique), `date`, `type`, `category_id` e `context`
+          aceleram filtros temporais, agregações por categoria e recorte por contexto.
+    """
     __tablename__ = "transactions"
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -173,6 +209,7 @@ class Transaction(Base):
         index=True,
     )
     context: Mapped[FinancialContext] = mapped_column(String(50), nullable=False, index=True)
+    # Sinaliza transferências entre contas próprias ou lançamentos ignorados nos gráficos
     is_internal_transfer: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     is_ignored_in_analytics: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     counterparty: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
@@ -192,6 +229,6 @@ class Transaction(Base):
     )
     deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
-    # Relacionamentos
+    # Relacionamentos com conta de origem e categoria opcional
     account: Mapped["Account"] = relationship("Account", back_populates="transactions")
     category: Mapped[Optional["Category"]] = relationship("Category")

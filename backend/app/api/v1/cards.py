@@ -1,3 +1,11 @@
+"""
+Rotas de cartões de crédito e consumo de limite (`/api/v1/cards`).
+
+Lista cartões ativos vinculados às contas `CREDIT` visíveis e calcula o
+demonstrativo de utilização do limite (G-08), tratando bancos que não expõem
+limite via Open Finance.
+"""
+
 import uuid
 from datetime import timedelta
 from decimal import Decimal
@@ -42,6 +50,7 @@ async def list_cards(
         if not authorized_acc_ids:
             return []
         stmt = stmt.where(Account.id.in_(authorized_acc_ids))
+    # Membro sem filtro explícito enxerga apenas cartões do contexto familiar (HOUSEHOLD)
     if context and context != FinancialContext.CONSOLIDATED:
         stmt = stmt.where(Account.owner_context == context)
     elif current_user.role == UserRole.MEMBER:
@@ -55,6 +64,7 @@ async def list_cards(
         closing_day = acc.card.closing_day if acc.card else None
         due_day = acc.card.due_day if acc.card else None
 
+        # Fallback: quando metadados do cartão não trazem dias, infere a partir da fatura mais recente
         if due_day is None or closing_day is None:
             bill_stmt = (
                 select(Bill)
@@ -120,6 +130,7 @@ async def get_card_limit_usage(
     available_val = account.available_balance
     current_bill_val = account.current_balance or Decimal("0.00")
 
+    # Sinaliza explicitamente quando a instituição não informa limite de crédito no Open Finance
     if limit_val is None:
         return {
             "data": {
@@ -134,6 +145,7 @@ async def get_card_limit_usage(
             },
         }
 
+    # Quando available_balance não é retornado pelo conector, estima por (limite - fatura atual)
     available_final = available_val if available_val is not None else (limit_val - current_bill_val)
 
     return {

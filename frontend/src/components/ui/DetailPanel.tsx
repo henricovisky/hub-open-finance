@@ -1,7 +1,12 @@
+/**
+ * @file DetailPanel.tsx
+ * @description Painel lateral deslizante (drawer) reutilizável para inspeção e edição detalhada de registros.
+ */
 import React from 'react';
 import { X } from 'lucide-react';
 import clsx from 'clsx';
 
+/** Props do painel lateral deslizante. */
 interface DetailPanelProps {
   isOpen: boolean;
   onClose: () => void;
@@ -11,6 +16,9 @@ interface DetailPanelProps {
   actions?: React.ReactNode;
 }
 
+/**
+ * Renderiza um slide-over à direita da tela com backdrop escuro, cabeçalho, corpo rolável e rodapé opcional de ações.
+ */
 export function DetailPanel({ isOpen, onClose, title, subtitle, children, actions }: DetailPanelProps) {
   if (!isOpen) return null;
 

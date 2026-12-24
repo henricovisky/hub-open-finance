@@ -1,3 +1,10 @@
+"""
+Rotas de categorias e comparativo Orçado vs Realizado (`/api/v1/categories`).
+
+Fornece listagem por contexto, criação de categorias customizadas, carga das
+categorias padrão brasileiras e resumo mensal com média histórica de 3 meses.
+"""
+
 import uuid
 from decimal import Decimal
 from datetime import datetime, timezone
@@ -111,6 +118,7 @@ async def get_categories_summary(
     summary = []
 
     # Se houver despesas sem categoria vinculada, busca a categoria "❓ Outros" para alocação
+    # Aloca lançamentos de despesa sem categoria na categoria "Outros" para fechar 100% do total
     outros_cat = next((c for c in all_categories if "Outros" in c.name), None)
     uncategorized_cur = cur_by_cat.get(None, Decimal("0.00"))
     uncategorized_prev = prev_by_cat.get(None, Decimal("0.00"))
@@ -174,6 +182,7 @@ async def list_categories(
     """
     stmt = select(Category).order_by(Category.is_essential.desc(), Category.name.asc())
 
+    # Converte contexto opcional ignorando marcadores agregadores ("ALL", "CONSOLIDATED")
     parsed_ctx: Optional[FinancialContext] = None
     if context and context.strip() and context.upper() not in ("ALL", "CONSOLIDATED", ""):
         try:
@@ -207,6 +216,7 @@ async def create_category(
             detail="Apenas o Administrador pode criar categorias do contexto Pessoal.",
         )
 
+    # Aceita tanto `budget_amount` quanto o alias legado `budget_limit`
     budget_amt = payload.budget_amount or payload.budget_limit or Decimal("0.00")
 
     cat = Category(

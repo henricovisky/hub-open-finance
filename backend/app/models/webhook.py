@@ -1,3 +1,9 @@
+"""
+Modelo ORM para fila persistente e idempotência de webhooks recebidos da Pluggy.
+
+Garante rastreabilidade, controle de tentativas e deduplicação via `event_id` único.
+"""
+
 import enum
 import uuid
 from datetime import datetime, timezone
@@ -10,6 +16,7 @@ from app.models.base import Base
 
 
 class WebhookEventStatus(str, enum.Enum):
+    """Estados de processamento de um evento de webhook persistido."""
     PENDING = "PENDING"
     PROCESSED = "PROCESSED"
     FAILED = "FAILED"
@@ -17,7 +24,14 @@ class WebhookEventStatus(str, enum.Enum):
 
 
 class WebhookEvent(Base):
-    """Fila persistida de eventos recebidos via webhook da Pluggy."""
+    """
+    Fila persistida de eventos recebidos via webhook da Pluggy.
+
+    Índices e colunas:
+        - `event_id`: Único e indexado para garantir idempotência no recebimento.
+        - `item_id`, `event_type` e `status`: Indexados para reprocessamento e auditoria.
+        - `payload_minimal`: Armazena apenas metadados necessários sem dados sensíveis.
+    """
     __tablename__ = "webhook_events"
 
     id: Mapped[uuid.UUID] = mapped_column(

@@ -31,6 +31,7 @@ from app.services.sync_service import SyncService
 
 
 async def import_items(item_ids):
+    """Consulta cada item_id na Pluggy, registra ou reaproveita a conexão local e dispara sincronização manual."""
     if not item_ids:
         print("[!] Nenhum item_id informado.")
         print("    Exemplo de uso: python scripts/import_connected_pluggy_items.py 3679c5a2-fad1-46e4-bdf1-2cd2188ebfc2")

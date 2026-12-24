@@ -1,9 +1,14 @@
+/**
+ * @file CategorySelector.tsx
+ * @description Seletor inline com modal/bottom-sheet para atribuir ou criar categorias em uma transação, com propagação opcional para lançamentos similares.
+ */
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api/client';
 import { Tag, Plus, Check, X, Search, Sparkles } from 'lucide-react';
 import clsx from 'clsx';
 
+/** Props do componente CategorySelector. */
 interface CategorySelectorProps {
   transactionId: string;
   currentCategoryId?: string | null;
@@ -13,6 +18,10 @@ interface CategorySelectorProps {
   className?: string;
 }
 
+/**
+ * Exibe o badge clicável da categoria atual da transação e abre um modal com busca,
+ * opção de aplicar a descrições semelhantes e criação rápida de nova categoria.
+ */
 export function CategorySelector({
   transactionId,
   currentCategoryId,
@@ -26,12 +35,12 @@ export function CategorySelector({
   const [applyToSimilar, setApplyToSimilar] = useState(true);
   const [searchFilter, setSearchFilter] = useState('');
 
-  // Estado do formulário "+ Nova Categoria"
+  // Estado do formulário inline "+ Nova Categoria"
   const [isCreatingNew, setIsCreatingNew] = useState(false);
   const [newCatName, setNewCatName] = useState('');
   const [newCatIsEssential, setNewCatIsEssential] = useState(true);
 
-  // Busca lista de categorias disponíveis
+  // Busca lista de categorias disponíveis sob demanda apenas quando o modal estiver aberto
   const { data: categories = [], isLoading } = useQuery<any[]>({
     queryKey: ['categories-list'],
     queryFn: async () => {
@@ -45,7 +54,7 @@ export function CategorySelector({
     enabled: isOpen,
   });
 
-  // Mutação para atribuir categoria à transação
+  // Mutação para atribuir (ou remover) categoria da transação e invalidar caches dependentes
   const assignMutation = useMutation({
     mutationFn: async ({ categoryId, applySimilar }: { categoryId: string | null; applySimilar: boolean }) => {
       return api.patch(`/transactions/${transactionId}`, {
@@ -66,7 +75,7 @@ export function CategorySelector({
     },
   });
 
-  // Mutação para criar nova categoria e já atribuir
+  // Mutação em duas etapas: cria a nova categoria e, em seguida, vincula à transação selecionada
   const createAndAssignMutation = useMutation({
     mutationFn: async ({ name, isEssential }: { name: string; isEssential: boolean }) => {
       const created = await api.post<any>('/categories', {
@@ -97,11 +106,13 @@ export function CategorySelector({
     },
   });
 
+  /** Abre o seletor impedindo propagação de clique para linhas/cards clicáveis pais. */
   const handleOpen = (e: React.MouseEvent) => {
     e.stopPropagation();
     setIsOpen(true);
   };
 
+  /** Dispara atribuição da categoria escolhida (ou null para limpar). */
   const handleSelectCategory = (catId: string | null) => {
     assignMutation.mutate({
       categoryId: catId,
@@ -109,6 +120,7 @@ export function CategorySelector({
     });
   };
 
+  /** Valida nome não vazio e cria a categoria rápida já aplicando na transação. */
   const handleCreateCategorySubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newCatName.trim()) return;
@@ -118,6 +130,7 @@ export function CategorySelector({
     });
   };
 
+  // Filtra categorias exibidas pelo termo digitado na busca
   const filteredCategories = categories.filter((c: any) =>
     (c.name || '').toLowerCase().includes(searchFilter.toLowerCase().trim())
   );

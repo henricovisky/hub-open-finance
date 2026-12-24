@@ -1,3 +1,7 @@
+/**
+ * @file KpiCard.tsx
+ * @description Cartão de indicador financeiro (KPI) com formatação monetária BRL, suporte ao modo privacidade, variação percentual e skeleton de carregamento.
+ */
 import React from 'react';
 import { useTheme } from '@/app/providers/ThemeProvider';
 import { formatMoney } from '@/lib/format';
@@ -5,6 +9,7 @@ import { Skeleton } from './Skeleton';
 import { ArrowUpRight, ArrowDownRight, Minus } from 'lucide-react';
 import clsx from 'clsx';
 
+/** Props do componente KpiCard. */
 interface KpiCardProps {
   title: string;
   value: string | number | null | undefined;
@@ -12,16 +17,20 @@ interface KpiCardProps {
   delta?: {
     percent: number;
     text?: string;
-    isGood?: boolean; // Se positivo é bom (ex: receitas ou saldo) ou ruim (ex: despesas)
+    isGood?: boolean; // Define se a variação deve ser destacada como positiva (verde) ou negativa (vermelho)
   };
   subtitle?: string;
   isLoading?: boolean;
   className?: string;
 }
 
+/**
+ * Exibe um resumo numérico de alto destaque em algarismos tabulares com indicador opcional de tendência.
+ */
 export function KpiCard({ title, value, icon, delta, subtitle, isLoading, className }: KpiCardProps) {
   const { hideValues } = useTheme();
 
+  // Renderiza placeholder animado enquanto a consulta estiver carregando
   if (isLoading) {
     return (
       <div className={clsx('bg-card border border-border rounded-card p-4 shadow-card flex flex-col justify-between h-32', className)}>

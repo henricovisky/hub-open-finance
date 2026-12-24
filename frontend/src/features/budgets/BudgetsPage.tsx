@@ -1,3 +1,7 @@
+/**
+ * @fileoverview Página de Orçamentos mensais por categoria (G-04).
+ * Apresenta limites configurados, progresso de consumo e projeção até o fim do mês.
+ */
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -7,11 +11,16 @@ import { useTheme } from '@/app/providers/ThemeProvider';
 import { Target, AlertTriangle, CheckCircle, Plus } from 'lucide-react';
 import clsx from 'clsx';
 
+/**
+ * Componente principal da página de Orçamentos.
+ * Carrega a lista de orçamentos do contexto atual e exibe barras de consumo com alertas.
+ */
 export function BudgetsPage() {
   const [searchParams] = useSearchParams();
   const { hideValues } = useTheme();
   const context = searchParams.get('context') || 'HOUSEHOLD';
 
+  // Consulta os orçamentos cadastrados para o contexto financeiro ativo
   const { data: budgets = [], isLoading } = useQuery({
     queryKey: ['budgets', context],
     queryFn: async () => {
@@ -26,6 +35,7 @@ export function BudgetsPage() {
 
   return (
     <div className="space-y-6">
+      {/* Cabeçalho da página e ação para criação de novo orçamento */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-text-primary tracking-tight">Orçamentos (G-04)</h1>
@@ -41,6 +51,7 @@ export function BudgetsPage() {
         </button>
       </div>
 
+      {/* Estado vazio quando não há orçamentos configurados */}
       {budgets.length === 0 ? (
         <div className="bg-card border border-border rounded-card p-12 text-center shadow-card space-y-3">
           <Target className="w-10 h-10 text-text-muted mx-auto" />
@@ -50,9 +61,10 @@ export function BudgetsPage() {
           </p>
         </div>
       ) : (
-        /* Lista de Orçamentos G-04 */
+        /* Grade de cartões de orçamento G-04 */
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {budgets.map((b: any, idx: number) => {
+            // Calcula o percentual consumido e define os limiares de atenção (80%) e estouro (100%)
             const percent = (b.spent / b.limit) * 100;
             const isOver = percent >= 100;
             const isWarning = percent >= 80 && !isOver;

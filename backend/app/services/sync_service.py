@@ -1,3 +1,12 @@
+"""
+Serviço de sincronização idempotente com a Pluggy e consolidação patrimonial.
+
+Responsável por orquestrar locks por conexão, sincronizar contas, cartões,
+transações (com auto-categorização baseada na planilha pessoal e normalização
+canônica), faturas e investimentos, além de gerar o snapshot diário de
+patrimônio líquido (`WealthSnapshot`).
+"""
+
 import asyncio
 import logging
 import uuid
@@ -45,6 +54,7 @@ _locks_guard = asyncio.Lock()
 
 
 async def get_connection_lock(connection_id: uuid.UUID) -> asyncio.Lock:
+    """Retorna ou cria de forma segura o lock assíncrono exclusivo de uma conexão."""
     async with _locks_guard:
         if connection_id not in _connection_locks:
             _connection_locks[connection_id] = asyncio.Lock()
@@ -53,6 +63,7 @@ async def get_connection_lock(connection_id: uuid.UUID) -> asyncio.Lock:
 
 
 def classify_spreadsheet_category(description: str, tx_type: TransactionType, provider_cat: Optional[str] = None) -> Optional[str]:
+    """Classifica uma transação nas categorias da planilha pessoal por heurística de descrição e categoria do provedor."""
     desc = (description or '').upper()
     p_cat = (provider_cat or '').upper()
 
@@ -239,6 +250,7 @@ class SyncService:
         6. Gera o snapshot consolidado de patrimônio líquido da data.
         7. Registra histórico e contadores em connection_sync_runs.
         """
+        # Evita concorrência de duas sincronizações simultâneas para a mesma conexão
         conn_lock = await get_connection_lock(connection_id)
         if conn_lock.locked():
             raise HTTPException(
@@ -370,6 +382,7 @@ class SyncService:
                             assigned_cat_name = classify_spreadsheet_category(p_tx.description, tx_type, p_tx.category)
                             suggested_cat_id = category_map.get(assigned_cat_name) if assigned_cat_name else None
 
+                            # Preserva categorização manual já definida pelo usuário se category_id já existir
                             if local_tx:
                                 local_tx.description = p_tx.description
                                 local_tx.amount = p_tx.amount
@@ -520,6 +533,7 @@ class SyncService:
                 sync_run.finished_at = datetime.now(timezone.utc)
                 sync_run.error_code = "SYNC_ERROR"
                 sync_run.error_message_safe = str(exc)[:500]
+                # Na primeira sincronização mantém status do conector; nas demais marca ATTENTION em caso de falha
                 if trigger != SyncTrigger.INITIAL:
                     conn.status = ConnectionStatus.ATTENTION
                 await db.commit()

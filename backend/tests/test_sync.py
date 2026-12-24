@@ -1,3 +1,10 @@
+"""
+Testes do fluxo de sincronização de contas e transações via Pluggy:
+- Garantia de idempotência em execuções repetidas
+- Isolamento estrito de visibilidade para usuário MEMBER (deny-by-default)
+- Regra de normalização de pagamento de fatura de cartão como TRANSFER
+"""
+
 import asyncio
 from decimal import Decimal
 import pytest
@@ -88,7 +95,7 @@ async def test_sync_connection_and_idempotency(async_client: AsyncClient, test_d
         assert comp_resp.status_code == 201
         conn_id = comp_resp.json()["id"]
 
-        # 2. Executar Sincronização 3 vezes seguidas
+        # 2. Executar sincronização 3 vezes seguidas validando ausência de duplicatas
         for i in range(3):
             sync_resp = await async_client.post(
                 f"/api/v1/connections/{conn_id}/sync",

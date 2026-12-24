@@ -1,17 +1,28 @@
+/**
+ * @file TopBar.tsx
+ * @description Barra superior fixa com seletores globais de contexto e período, busca rápida (Ctrl+K), máscara de privacidade, alternância de tema e logout.
+ */
 import { useTheme } from '@/app/providers/ThemeProvider';
 import { useAuth } from '@/app/providers/AuthProvider';
 import { ContextSwitcher } from './ContextSwitcher';
 import { PeriodPicker } from './PeriodPicker';
 import { Eye, EyeOff, Sun, Moon, Search, LogOut, ShieldCheck, Wallet } from 'lucide-react';
 
+/** Props da barra superior. */
 interface TopBarProps {
   onOpenSearch: () => void;
 }
 
+/**
+ * Renderiza dois layouts responsivos:
+ * - Mobile (< md): duas linhas com identidade + ações no topo e ContextSwitcher deslizável abaixo.
+ * - Desktop (>= md): linha única com ContextSwitcher/PeriodPicker à esquerda e ações rápidas à direita.
+ */
 export function TopBar({ onOpenSearch }: TopBarProps) {
   const { resolvedTheme, setTheme, hideValues, toggleHideValues } = useTheme();
   const { user, logout } = useAuth();
 
+  // Bloco reutilizável de ações rápidas compartilhado entre os layouts mobile e desktop
   const actionsNode = (
     <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
       {/* Busca rápida */}

@@ -1,6 +1,12 @@
+"""
+Script legado de inspeção rápida dos arquivos `.sqlite` dentro de `actual-data/`,
+listando tabelas encontradas e quantidade de linhas em cada uma.
+"""
+
 import sqlite3
 import glob
 
+# Percorre recursivamente todos os bancos SQLite da pasta do Actual Budget
 for db_path in glob.glob('actual-data/**/*.sqlite', recursive=True):
     print('=== DB:', db_path)
     try:

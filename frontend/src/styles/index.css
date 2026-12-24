@@ -1,3 +1,7 @@
+/**
+ * @file index.css
+ * @description Folha de estilos principal da aplicação: importa tokens de design, camadas do Tailwind CSS, regras de acessibilidade móvel e utilitários customizados.
+ */
 @import './tokens.css';
 
 @tailwind base;
@@ -5,12 +9,13 @@
 @tailwind utilities;
 
 @layer base {
+  /* Tipografia padrão com suavização e recursos OpenType da fonte Inter */
   body {
     @apply bg-canvas text-text-primary antialiased;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
 
-  /* Accessibility minimum touch target for compact */
+  /* Alvo mínimo de toque acessível (44x44px) em telas compactas (< 640px) */
   @media (max-width: 639px) {
     button, [role="button"], a {
       min-height: 44px;
@@ -20,6 +25,7 @@
 }
 
 @layer utilities {
+  /* Utilitário para ocultar barra de rolagem mantendo o scroll funcional */
   .no-scrollbar::-webkit-scrollbar {
     display: none;
   }

@@ -1,3 +1,11 @@
+"""
+Dependências de autenticação, autorização (RBAC) e acesso programático da API.
+
+Fornece os resolvedores do FastAPI para validar tokens JWT (via cabeçalho Bearer
+ou cookie HttpOnly), exigir perfis ADMIN/MEMBER e autenticar integrações via
+cabeçalho `X-Hermes-Token` em tempo constante.
+"""
+
 import secrets
 import uuid
 from typing import Optional
@@ -24,6 +32,7 @@ async def get_current_user(
     Extrai e valida o token JWT do cabeçalho Authorization ou cookie de sessão.
     Retorna o modelo do usuário autenticado no banco.
     """
+    # Aceita autenticação via Bearer header (clientes API) ou cookie HttpOnly (navegador)
     token: Optional[str] = None
     if auth and auth.credentials:
         token = auth.credentials
@@ -37,6 +46,7 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    # Valida assinatura, expiração e presença da claim 'sub' (UUID do usuário)
     try:
         payload = decode_access_token(token)
         user_id_str: str = payload.get("sub")
@@ -63,6 +73,7 @@ async def get_current_user(
             detail="Usuário associado ao token não encontrado.",
         )
 
+    # Bloqueia contas desativadas mesmo que o JWT ainda esteja dentro da validade
     if not user.is_active:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -98,7 +109,9 @@ async def require_user_or_hermes_token(
     """
     hermes_header = request.headers.get("X-Hermes-Token")
     if hermes_header and settings.HERMES_API_TOKEN:
+        # Comparação em tempo constante para mitigar ataques de temporização (timing attacks)
         if secrets.compare_digest(hermes_header.strip(), settings.HERMES_API_TOKEN.strip()):
+            # Mapeia o token de serviço para o primeiro administrador ativo do sistema
             stmt = select(User).where(User.role == UserRole.ADMIN, User.is_active == True).limit(1)
             admin_user = (await db.execute(stmt)).scalars().first()
             if admin_user:
@@ -108,4 +121,5 @@ async def require_user_or_hermes_token(
             detail="X-Hermes-Token inválido.",
         )
 
+    # Fallback para fluxo padrão com JWT/cookie caso X-Hermes-Token não tenha sido enviado
     return await get_current_user(request=request, auth=auth, db=db)

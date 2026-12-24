@@ -1,9 +1,19 @@
+"""
+Subcliente da API Pluggy para geração de Connect Tokens (`/connect_token`).
+
+Os tokens temporários emitidos aqui alimentam o widget Pluggy Connect no
+frontend para criação de novos vínculos ou reconexão de itens existentes.
+"""
+
 from typing import Optional
 from app.integrations.pluggy.schemas import PluggyConnectToken
 
 
 class ConnectClient:
+    """Cliente responsável pela emissão de tokens do widget Pluggy Connect."""
+
     def __init__(self, request_fn):
+        """Inicializa o subcliente recebendo a função `request` autenticada do `PluggyClient`."""
         self._request = request_fn
 
     async def create_token(

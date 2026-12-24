@@ -1,3 +1,11 @@
+"""
+Rotas administrativas e operacionais (`/api/v1/admin`).
+
+Concentra operações restritas ao perfil ADMIN: limpeza integral de dados
+financeiros com trilha de auditoria, diagnóstico de saúde/defasagem das
+conexões e listagem paginada do histórico de execuções de sincronização.
+"""
+
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
@@ -34,6 +42,7 @@ async def reset_financial_data(
     Limpa e zera todos os dados financeiros (transações, contas, conexões, faturas, investimentos),
     preservando os usuários e credenciais de acesso do sistema (ADMIN).
     """
+    # Ordem de remoção respeita dependências de chave estrangeira (filhos antes dos pais)
     models_to_clear = [
         WealthSnapshotItem,
         WealthSnapshot,
@@ -59,6 +68,7 @@ async def reset_financial_data(
     for model in models_to_clear:
         await db.execute(delete(model))
 
+    # Registra ação destrutiva na trilha de auditoria (usuários permanecem intactos)
     audit = AuditLog(
         actor_user_id=admin.id,
         action="RESET_FINANCIAL_DATA",
@@ -98,6 +108,7 @@ async def get_system_status(
     connections_status = []
     for c in connections:
         last_success = c.last_successful_sync_at
+        # Normaliza datetimes naive (ex.: SQLite) para UTC antes da comparação
         if last_success is not None and last_success.tzinfo is None:
             last_success = last_success.replace(tzinfo=timezone.utc)
         is_stale = last_success is None or last_success < stale_threshold
@@ -139,6 +150,7 @@ async def list_sync_runs(
     db: AsyncSession = Depends(get_db_session),
 ):
     """Lista o histórico de sincronizações das instituições financeiras com filtros e paginação."""
+    # Monta filtros opcionais dinamicamente para contagem total e consulta paginada
     base_filter = []
     if connection_id:
         base_filter.append(ConnectionSyncRun.connection_id == connection_id)

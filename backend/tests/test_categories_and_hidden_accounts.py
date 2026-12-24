@@ -1,3 +1,8 @@
+"""
+Testes de endpoints de categorias, aplicação em lote em transações semelhantes (apply_to_similar)
+e filtragem consistente de contas ocultas (is_hidden) em contas, cartões, transações e dashboard.
+"""
+
 import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -16,6 +21,7 @@ async def test_categories_endpoints(
     async_client: AsyncClient,
     test_db_session: AsyncSession,
 ):
+    """Valida seed padrão de categorias, listagem sem filtro/vazia e criação com limite de orçamento."""
     admin = User(
         email="admin_cat_test@example.com",
         password_hash=hash_password("password123"),
@@ -74,6 +80,7 @@ async def test_transaction_apply_to_similar(
     async_client: AsyncClient,
     test_db_session: AsyncSession,
 ):
+    """Valida que PATCH /transactions/{id} com apply_to_similar=True propaga a categoria para descrições iguais."""
     admin = User(
         email="admin_tx_similar@example.com",
         password_hash=hash_password("password123"),
@@ -169,6 +176,7 @@ async def test_hidden_account_filtering(
     async_client: AsyncClient,
     test_db_session: AsyncSession,
 ):
+    """Valida que contas ocultas são excluídas de listagens padrão, cartões, transações e totais do dashboard até serem reexibidas."""
     admin = User(
         email="admin_hide_test@example.com",
         password_hash=hash_password("password123"),

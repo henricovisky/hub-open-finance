@@ -1,3 +1,8 @@
+/**
+ * @fileoverview Página de Cartões de Crédito.
+ * Permite selecionar um cartão conectado, acompanhar a fatura aberta, visualizar o
+ * percentual de uso do limite e listar os lançamentos e parcelas da fatura atual.
+ */
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -8,14 +13,19 @@ import { useTheme } from '@/app/providers/ThemeProvider';
 import { CreditCard, Calendar, ShoppingBag, ShieldCheck, Tag } from 'lucide-react';
 import clsx from 'clsx';
 
+/**
+ * Componente principal da página de Cartões de Crédito.
+ * Gerencia o cartão ativo selecionado e consulta faturas e transações associadas.
+ */
 export function CardsPage() {
   const [searchParams] = useSearchParams();
   const { hideValues } = useTheme();
   const context = searchParams.get('context') || 'HOUSEHOLD';
 
+  // ID do cartão selecionado manualmente pelo usuário (vazio = seleciona o primeiro da lista)
   const [selectedCardId, setSelectedCardId] = useState<string>('');
 
-  // Busca lista de cartões de crédito
+  // Busca lista de cartões de crédito filtrada pelo contexto ativo
   const { data: cards = [], isLoading } = useQuery({
     queryKey: ['cards-list', context],
     queryFn: async () => {
@@ -35,10 +45,11 @@ export function CardsPage() {
     },
   });
 
+  // Resolve o cartão atualmente selecionado (ou o primeiro disponível como padrão)
   const activeCardId = selectedCardId || (cards.length > 0 ? cards[0].id : '');
   const currentCard = cards.find((c: any) => c.id === activeCardId) || null;
 
-  // Busca transações do cartão selecionado
+  // Busca transações recentes vinculadas ao cartão selecionado
   const { data: cardTransactions = [] } = useQuery({
     queryKey: ['card-transactions', currentCard?.id || currentCard?.account_id],
     enabled: !!(currentCard?.id || currentCard?.account_id),
@@ -56,13 +67,14 @@ export function CardsPage() {
     },
   });
 
+  // Cálculos numéricos para exibição da barra de utilização do limite
   const limitUsedNum = parseFloat(currentCard?.current_balance || '0');
   const limitTotalNum = parseFloat(currentCard?.credit_limit || '0');
   const limitPercent = limitTotalNum > 0 ? (limitUsedNum / limitTotalNum) * 100 : 0;
 
   return (
     <div className="space-y-6">
-      {/* Header */}
+      {/* Cabeçalho da página */}
       <div>
         <h1 className="text-xl sm:text-2xl font-bold text-text-primary tracking-tight">Cartões de Crédito</h1>
         <p className="text-xs text-text-muted mt-0.5">Acompanhamento de faturas abertas, limites e lançamentos</p>

@@ -1,3 +1,10 @@
+"""
+Primitivas compartilhadas pelos modelos ORM do SQLAlchemy.
+
+Define a classe declarativa `Base`, o mixin de auditoria temporal `TimestampMixin`
+(com timestamps sempre em UTC) e os enums transversais de contexto financeiro e papel.
+"""
+
 import enum
 import uuid
 from datetime import datetime, timezone
@@ -13,11 +20,14 @@ class Base(DeclarativeBase):
 
 class TimestampMixin:
     """Mixin que adiciona created_at e updated_at em UTC."""
+
+    # Data/hora de criação preenchida automaticamente no insert em UTC
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
         nullable=False,
     )
+    # Data/hora da última atualização renovada automaticamente pelo ORM em updates
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
@@ -41,5 +51,6 @@ class FinancialContext(str, enum.Enum):
 
 
 class UserRole(str, enum.Enum):
+    """Papéis de acesso RBAC dos usuários do Hub Financeiro."""
     ADMIN = "ADMIN"
     MEMBER = "MEMBER"

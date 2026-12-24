@@ -1,3 +1,8 @@
+/**
+ * @fileoverview Página de Agenda & Projeção financeira.
+ * Exibe o calendário mensal de vencimentos e a linha do tempo dos próximos 30 dias,
+ * permitindo alternar a visualização de lançamentos estimados e recorrências.
+ */
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -10,13 +15,19 @@ import { formatMoney } from '@/lib/format';
 import { useTheme } from '@/app/providers/ThemeProvider';
 import { CalendarDays, GitCommit, HelpCircle, Check, X, ShieldAlert } from 'lucide-react';
 
+/**
+ * Componente principal da página de Agenda & Projeção.
+ * Consulta eventos futuros na API filtrados pelo contexto selecionado na URL.
+ */
 export function AgendaPage() {
   const [searchParams] = useSearchParams();
   const { hideValues } = useTheme();
+  // Controla se compromissos estimados/recorrentes devem aparecer na timeline lateral
   const [includeEstimates, setIncludeEstimates] = useState(true);
 
   const context = searchParams.get('context') || 'HOUSEHOLD';
 
+  // Busca eventos de agenda (faturas, recorrências e lançamentos futuros) do contexto ativo
   const { data: events = [], isLoading } = useQuery({
     queryKey: ['agenda-events', context],
     queryFn: async () => {
@@ -29,6 +40,7 @@ export function AgendaPage() {
     },
   });
 
+  // Normaliza os eventos retornados para o formato esperado pelo componente Timeline
   const demoCommitments: TimelineItem[] = events.map((e: any) => ({
     id: e.id,
     kind: e.type || 'TRANSACTION',
@@ -38,12 +50,14 @@ export function AgendaPage() {
     certainty: e.certainty || 'CONFIRMED',
   }));
 
+  // Filtra compromissos estimados quando o usuário desativa a opção de estimativas
   const filteredCommitments = includeEstimates
     ? demoCommitments
     : demoCommitments.filter((c) => c.certainty !== 'ESTIMATED');
 
   return (
     <div className="space-y-6">
+      {/* Cabeçalho com título e filtro de estimativas */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-text-primary tracking-tight">Agenda & Projeção</h1>

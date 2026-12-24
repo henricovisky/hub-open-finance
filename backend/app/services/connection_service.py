@@ -1,3 +1,11 @@
+"""
+Serviço de gerenciamento do ciclo de vida das conexões financeiras.
+
+Encapsula geração de Connect Tokens, conclusão segura de vínculos validada
+diretamente na Pluggy (sem confiar em metadados enviados pelo cliente),
+reconexão, listagem e desconexão lógica + remota.
+"""
+
 import uuid
 from datetime import datetime, timezone
 from typing import List, Optional
@@ -59,12 +67,13 @@ class ConnectionService:
         institution_name = pluggy_item.connector.name if pluggy_item.connector else "Instituição Desconhecida"
         internal_status = map_pluggy_status_to_internal(pluggy_item.status)
 
-        # 2. Busca ou criação da conexão no banco local (evita duplicações)
+        # 2. Busca ou criação da conexão no banco local (evita duplicações em reconexões)
         stmt = select(FinancialConnection).where(FinancialConnection.pluggy_item_id == item_id)
         result = await db.execute(stmt)
         conn = result.scalar_one_or_none()
 
         if conn:
+            # Reativa conexão previamente removida se o mesmo item_id retornar
             conn.status = internal_status
             conn.raw_status = pluggy_item.status
             conn.status_detail = pluggy_item.status_detail
@@ -86,6 +95,7 @@ class ConnectionService:
             )
             db.add(conn)
 
+        # Garante ID da conexão antes de criar SyncRun e AuditLog na mesma transação
         await db.flush()
 
         # 3. Registra execução de sincronização inicial

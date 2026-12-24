@@ -27,6 +27,7 @@ async def create_user_if_not_exists(
     password: str,
     role: UserRole,
 ):
+    """Cria um usuário com senha hashada em Argon2id caso o e-mail ainda não esteja cadastrado."""
     stmt = select(User).where(User.email == email.lower().strip())
     result = await session.execute(stmt)
     existing = result.scalar_one_or_none()
@@ -50,6 +51,7 @@ async def create_user_if_not_exists(
 
 
 async def main():
+    """Lê credenciais das variáveis de ambiente (ou defaults locais) e cria ADMIN e MEMBER."""
     admin_email = os.getenv("ADMIN_EMAIL", "admin@exemplo.com")
     admin_password = os.getenv("ADMIN_PASSWORD", "AdminPass123!Secure")
     admin_name = os.getenv("ADMIN_NAME", "Administrador Titular")

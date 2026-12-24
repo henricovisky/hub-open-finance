@@ -1,9 +1,16 @@
+"""
+Script legado para decodificar mensagens binárias (`messages_binary`) do Actual Budget
+e imprimir um resumo dos datasets encontrados, contas, favorecidos e amostra de transações.
+"""
+
 import sqlite3
 
+# Abre o banco de mensagens CRDT do grupo do Actual Budget
 conn = sqlite3.connect('actual-data/user-files/group-ee44640c-6fd8-4792-b510-474a95d32174.sqlite')
 c = conn.cursor()
 
 def decode_message(content):
+    """Decodifica um registro binário estilo Protobuf com submensagem de valor (string, float ou int)."""
     pos = 0
     fields = {}
     while pos < len(content):

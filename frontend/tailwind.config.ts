@@ -1,6 +1,11 @@
+/**
+ * @file tailwind.config.ts
+ * @description Configuração do Tailwind CSS com suporte a tema escuro via atributo data-theme, breakpoints responsivos e tokens semânticos de cor.
+ */
 import type { Config } from 'tailwindcss';
 
 export default {
+  // Ativa modo escuro via classe ou atributo [data-theme="dark"] no elemento raiz
   darkMode: ['class', '[data-theme="dark"]'],
   content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
   theme: {
@@ -10,13 +15,14 @@ export default {
       lg: '1024px',
       xl: '1280px',
       '2xl': '1440px',
-      // D2 Responsive Breakpoints
+      // Breakpoints responsivos semânticos (especificação D2)
       compact: { max: '639px' },
       medium: { min: '640px', max: '1023px' },
       expanded: { min: '1024px', max: '1439px' },
       large: { min: '1440px' },
     },
     extend: {
+      // Mapeamento de cores para variáveis CSS definidas em tokens.css
       colors: {
         canvas: 'var(--color-bg-canvas)',
         surface: 'var(--color-bg-surface)',

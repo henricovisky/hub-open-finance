@@ -9,6 +9,7 @@ from pathlib import Path
 ENV_PATH = Path(__file__).resolve().parent.parent / ".env"
 
 def main():
+    """Carrega credenciais/IDs do `.env` (quando presente) e imprime o roteiro de configuração no console."""
     print("=" * 65)
     print("      CONFIGURAÇÃO DO ACTUAL BUDGET COM PLUGGY.AI (OPEN FINANCE)")
     print("=" * 65)
@@ -19,6 +20,7 @@ def main():
     item_itau = "a5308e50-afe0-4e95-a934-558f8bcfe480"
     item_nubank = "6ca9e4da-dfac-48e7-b63a-7994650ac982"
 
+    # Sobrescreve os valores padrão caso haja arquivo .env na raiz do projeto
     if ENV_PATH.exists():
         with open(ENV_PATH, "r", encoding="utf-8") as f:
             for line in f:

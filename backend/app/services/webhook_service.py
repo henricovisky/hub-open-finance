@@ -1,3 +1,11 @@
+"""
+Serviço de registro, deduplicação e processamento de webhooks da Pluggy.
+
+Implementa o padrão de persistência rápida com chave única (`event_id`) para
+idempotência e despacho assíncrono conforme o tipo de evento recebido
+(atualizações de item/transações, ação requerida, erro ou remoção).
+"""
+
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional, Tuple
@@ -32,6 +40,7 @@ class WebhookService:
             return existing, False
 
         now = datetime.now(timezone.utc)
+        # Armazena apenas resumo mínimo do payload para evitar retenção desnecessária de dados sensíveis
         new_event = WebhookEvent(
             event_id=event_id,
             event_type=event_type,
@@ -64,6 +73,7 @@ class WebhookService:
         result = await db.execute(stmt)
         event = result.scalar_one_or_none()
 
+        # Garante idempotência caso a tarefa assíncrona seja disparada mais de uma vez
         if not event or event.status == WebhookEventStatus.PROCESSED:
             return event
 

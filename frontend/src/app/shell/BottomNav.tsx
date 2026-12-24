@@ -1,3 +1,7 @@
+/**
+ * @file BottomNav.tsx
+ * @description Barra de navegação inferior para dispositivos móveis (< 640px) com gaveta expansível para ferramentas secundárias e seletor de período.
+ */
 import { useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { BOTTOM_NAV_PRIMARY, MAIN_NAV_ITEMS } from './navItems';
@@ -6,15 +10,20 @@ import { Menu, X, ShieldCheck } from 'lucide-react';
 import clsx from 'clsx';
 import { PeriodPicker } from './PeriodPicker';
 
+/**
+ * Renderiza a barra fixa inferior em viewports compactas e o drawer "Mais"
+ * filtrando itens conforme permissões RBAC do usuário.
+ */
 export function BottomNav() {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const { isAdmin, canAccessFeature } = usePermissions();
   const location = useLocation();
 
+  // Mantém os parâmetros de busca (contexto e período) ao trocar de rota
   const preserveParams = (path: string) => `${path}${location.search}`;
 
+  // Filtra rotas secundárias não exibidas na barra principal e permitidas ao perfil atual
   const remainingItems = MAIN_NAV_ITEMS.filter((item) => {
-    // Apenas os itens que não estão na barra primária inferior
     if (BOTTOM_NAV_PRIMARY.some((p) => p.id === item.id)) return false;
     if (item.requireAdmin && !isAdmin) return false;
     if (item.feature && !canAccessFeature(item.feature)) return false;
@@ -23,7 +32,7 @@ export function BottomNav() {
 
   return (
     <>
-      {/* Bottom Navigation Bar */}
+      {/* Barra de Navegação Inferior (visível apenas abaixo do breakpoint sm: 640px) */}
       <nav
         className="sm:hidden fixed bottom-0 left-0 right-0 z-40 bg-surface border-t border-border px-2 py-1 flex items-center justify-around shadow-elevated"
         aria-label="Navegação móvel"
@@ -48,7 +57,7 @@ export function BottomNav() {
           );
         })}
 
-        {/* Botão "Mais" */}
+        {/* Botão "Mais" para abrir a gaveta de funcionalidades secundárias */}
         <button
           type="button"
           onClick={() => setIsDrawerOpen(true)}
@@ -66,13 +75,13 @@ export function BottomNav() {
       {/* Drawer Móvel de Mais Opções */}
       {isDrawerOpen && (
         <div className="sm:hidden fixed inset-0 z-50 flex flex-col justify-end">
-          {/* Backdrop */}
+          {/* Backdrop escuro para fechamento por toque fora */}
           <div
             className="fixed inset-0 bg-black/60 backdrop-blur-xs transition-opacity"
             onClick={() => setIsDrawerOpen(false)}
           />
 
-          {/* Sheet */}
+          {/* Painel inferior deslizante */}
           <div className="relative bg-surface rounded-t-2xl border-t border-border p-4 max-h-[80vh] overflow-y-auto shadow-elevated">
             <div className="flex items-center justify-between pb-3 border-b border-border">
               <span className="text-sm font-bold text-text-primary">Mais Funcionalidades</span>
@@ -86,7 +95,7 @@ export function BottomNav() {
               </button>
             </div>
 
-            {/* Seletor de Período para Mobile */}
+            {/* Seletor de Período acessível no Mobile dentro do drawer */}
             <div className="my-3 p-2 bg-surface-2 rounded-xl flex items-center justify-between">
               <span className="text-xs text-text-muted font-medium">Período ativo:</span>
               <PeriodPicker />

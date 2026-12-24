@@ -1,3 +1,10 @@
+"""
+Schemas Pydantic para os painéis do Dashboard, Pulso Semanal e Briefing Hermes.
+
+Define os contratos de saída usados pela visão geral (`OverviewPage`), fluxo de caixa,
+resumo por categorias, comparação ano-a-ano (YoY), lembretes recorrentes e briefing compacto.
+"""
+
 import uuid
 from datetime import datetime
 from decimal import Decimal
@@ -7,6 +14,8 @@ from app.models.base import FinancialContext
 
 
 class DashboardOverviewResponse(BaseModel):
+    """Indicadores principais do período e saúde das conexões exibidos na tela inicial."""
+
     model_config = ConfigDict(from_attributes=True)
 
     as_of: datetime
@@ -31,6 +40,8 @@ class DashboardOverviewResponse(BaseModel):
 
 
 class MonthlyCashflowItem(BaseModel):
+    """Ponto mensal da série de fluxo de caixa com média móvel de 3 meses opcional."""
+
     month: str  # "YYYY-MM"
     income: Decimal
     expenses: Decimal
@@ -39,6 +50,8 @@ class MonthlyCashflowItem(BaseModel):
 
 
 class CategoryExpenseSummaryItem(BaseModel):
+    """Gasto consolidado por categoria comparado ao orçamento e à média dos últimos 3 meses."""
+
     category_id: Optional[uuid.UUID] = None
     category_name: str
     icon: Optional[str] = None
@@ -55,6 +68,8 @@ class CategoryExpenseSummaryItem(BaseModel):
 
 
 class WeeklyDayItem(BaseModel):
+    """Total gasto e contagem de transações de um dia específico dentro da semana corrente."""
+
     date: str  # YYYY-MM-DD
     weekday: str  # Seg, Ter, ...
     amount: Decimal
@@ -64,6 +79,8 @@ class WeeklyDayItem(BaseModel):
 
 
 class WeeklyTrendItem(BaseModel):
+    """Total agregado de uma janela semanal recente para comparação de ritmo de gastos."""
+
     label: str
     start_date: str
     end_date: str
@@ -72,6 +89,8 @@ class WeeklyTrendItem(BaseModel):
 
 
 class WeeklyCategoryDriver(BaseModel):
+    """Categoria que mais contribuiu para os gastos da semana analisada."""
+
     category_id: Optional[uuid.UUID] = None
     name: str
     color: Optional[str] = None
@@ -81,6 +100,8 @@ class WeeklyCategoryDriver(BaseModel):
 
 
 class WeeklyTransactionHighlight(BaseModel):
+    """Transação individual de maior impacto dentro da semana."""
+
     id: uuid.UUID
     date: datetime
     description: str
@@ -89,6 +110,13 @@ class WeeklyTransactionHighlight(BaseModel):
 
 
 class WeeklyPulseResponse(BaseModel):
+    """
+    Diagnóstico semanal de ritmo de gastos ("Pulso Semanal") vs meta ou saldo em conta.
+
+    Nota: `is_balance_capped=True` indica que o valor livre restante foi limitado pelo
+    `liquid_balance` real disponível nas contas não ocultas.
+    """
+
     as_of: datetime
     context_applied: str
     scope: str  # "day_to_day" | "all"
@@ -118,6 +146,8 @@ class WeeklyPulseResponse(BaseModel):
 
 
 class YearOverYearComparison(BaseModel):
+    """Comparativo do mês selecionado contra o mesmo mês do ano anterior."""
+
     month: str  # "YYYY-MM" do ano anterior
     has_data: bool = False
     is_comparable: bool = False
@@ -128,6 +158,8 @@ class YearOverYearComparison(BaseModel):
 
 
 class RecurringReminderItem(BaseModel):
+    """Lembrete de fatura aberta, regra recorrente cadastrada ou cobrança detectada."""
+
     source: str  # "bill" | "recurring_rule" | "auto_detected"
     title: str
     category_name: Optional[str] = None
@@ -140,6 +172,8 @@ class RecurringReminderItem(BaseModel):
 
 
 class CategoryDeviationItem(BaseModel):
+    """Desvio percentual de uma categoria no mês em relação à sua média de 3 meses."""
+
     category_name: str
     current_amount: Decimal
     three_month_avg: Decimal
@@ -147,6 +181,8 @@ class CategoryDeviationItem(BaseModel):
 
 
 class HermesBriefingResponse(BaseModel):
+    """Briefing consolidado e markdown compacto consumido pelo agente Hermes e pelo painel."""
+
     generated_at: datetime
     context_applied: str
     period: str

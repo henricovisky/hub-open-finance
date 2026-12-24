@@ -1,7 +1,12 @@
+/**
+ * @file AuthProvider.tsx
+ * @description Provedor de autenticação e permissões: gerencia sessão do usuário, token JWT, bloqueio por inatividade e listener de expiração.
+ */
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import { api, setAccessToken } from '@/lib/api/client';
 import { CurrentUser, PermissionsContext, computePermissions } from '@/lib/permissions';
 
+/** Contrato exposto pelo contexto de autenticação para os componentes consumidores. */
 interface AuthContextType {
   user: CurrentUser | null;
   isLoading: boolean;
@@ -22,14 +27,20 @@ const AuthContext = createContext<AuthContextType>({
   unlock: () => {},
 });
 
-const INACTIVITY_TIMEOUT_MS = 15 * 60 * 1000; // 15 minutos
+/** Tempo limite de inatividade antes de bloquear a interface (15 minutos). */
+const INACTIVITY_TIMEOUT_MS = 15 * 60 * 1000;
 
+/**
+ * Provedor raiz de autenticação e controle de acesso (RBAC).
+ * Mantém o usuário autenticado sincronizado com /auth/me e injeta o PermissionsContext derivado.
+ */
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<CurrentUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isLocked, setIsLocked] = useState(false);
   const lastActivityRef = useRef<number>(Date.now());
 
+  // Consulta os dados do usuário autenticado na inicialização ou após login sem payload de usuário
   const fetchCurrentUser = useCallback(async () => {
     try {
       const res = await api.get<{ status: string; data: CurrentUser }>('/auth/me');
@@ -44,6 +55,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  // Carrega a sessão ao montar e reage ao evento global de token expirado (HTTP 401)
   useEffect(() => {
     fetchCurrentUser();
 
@@ -56,7 +68,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('auth:expired', handleExpired);
   }, [fetchCurrentUser]);
 
-  // Detector de inatividade para bloqueio de tela
+  // Detector de inatividade para bloqueio automático da tela após 15 minutos sem interação
   useEffect(() => {
     if (!user) return;
 
@@ -82,6 +94,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [user]);
 
+  /** Autentica o usuário com e-mail e senha, armazenando o token e atualizando o estado da sessão. */
   const login = async (email: string, password: string) => {
     setIsLoading(true);
     try {
@@ -101,11 +114,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  /** Encerra a sessão no servidor e limpa token, usuário e estado de bloqueio localmente. */
   const logout = async () => {
     try {
       await api.post('/auth/logout');
     } catch {
-      // Ignora erro no logout
+      // Ignora erro de rede no logout para garantir limpeza local da sessão
     } finally {
       setUser(null);
       setAccessToken(null);
@@ -113,11 +127,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  /** Desbloqueia a tela após inatividade e reinicia o marcador temporal de atividade. */
   const unlock = () => {
     lastActivityRef.current = Date.now();
     setIsLocked(false);
   };
 
+  // Calcula permissões RBAC com base no papel (ADMIN/MEMBER) do usuário atual
   const permissions = computePermissions(user);
 
   return (
@@ -139,6 +155,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** Hook utilitário para acessar o estado e as ações do AuthContext. */
 export function useAuth() {
   return useContext(AuthContext);
 }

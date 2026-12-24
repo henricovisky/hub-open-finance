@@ -1,5 +1,10 @@
+/**
+ * @file tokens.css
+ * @description Tokens de design da interface (temas claro e escuro, paleta categórica de gráficos, sombras, números tabulares e padrão visual de estimativas).
+ */
+
 :root {
-  /* Light Theme (Base) */
+  /* Tema Claro (Base) - Fundos, bordas e hierarquia tipográfica */
   --color-bg-canvas: #f8fafc;
   --color-bg-surface: #ffffff;
   --color-bg-card: #ffffff;
@@ -13,6 +18,7 @@
   --color-text-secondary: #475569;
   --color-text-muted: #94a3b8;
 
+  /* Cores semânticas da marca e estados financeiros */
   --color-primary: #2563eb;
   --color-primary-hover: #1d4ed8;
   --color-primary-active: #1e40af;
@@ -37,7 +43,7 @@
   --color-confirmed: #315cbb;
   --color-estimate: #8793a1;
 
-  /* Categorical Chart Palette (CAT §0 / D2 §6.2) - 8 distinguishable colors */
+  /* Paleta categórica para gráficos (CAT §0 / D2 §6.2) - 8 cores distinguíveis */
   --chart-1: #2563eb; /* Azul Royal */
   --chart-2: #059669; /* Verde Esmeralda */
   --chart-3: #d97706; /* Âmbar */
@@ -47,14 +53,14 @@
   --chart-7: #ea580c; /* Laranja Escuro */
   --chart-8: #4b5563; /* Ardósia */
 
-  /* Shadows */
+  /* Elevações e sombras */
   --shadow-subtle: 0 1px 2px 0 rgb(0 0 0 / 0.05);
   --shadow-card: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
   --shadow-elevated: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
 }
 
 [data-theme="dark"] {
-  /* Dark Theme */
+  /* Tema Escuro - Sobrescrita dos tokens de superfície, contraste e gráficos */
   --color-bg-canvas: #090d16;
   --color-bg-surface: #111827;
   --color-bg-card: #141d2e;
@@ -106,7 +112,7 @@
   --shadow-elevated: 0 10px 15px -3px rgb(0 0 0 / 0.5), 0 4px 6px -4px rgb(0 0 0 / 0.4);
 }
 
-/* Tabular numbers across the financial UI */
+/* Alinhamento tabular de algarismos para valores financeiros na interface */
 .tabular-nums {
   font-variant-numeric: tabular-nums;
   -moz-font-feature-settings: "tnum";
@@ -114,7 +120,7 @@
   font-feature-settings: "tnum";
 }
 
-/* Grayscale and Pattern distinction for Estimates (CAT §0 / D2 §6.1) */
+/* Distinção visual em escala de cinza e hachura diagonal para valores estimados (CAT §0 / D2 §6.1) */
 .pattern-estimate {
   background-image: repeating-linear-gradient(
     45deg,
@@ -125,7 +131,7 @@
   );
 }
 
-/* Custom scrollbar for desktop */
+/* Barra de rolagem discreta personalizada para desktop */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;

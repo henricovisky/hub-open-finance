@@ -1,3 +1,10 @@
+"""
+Modelos ORM de autenticação, sessões rotativas, permissões RBAC e auditoria.
+
+Define `User`, `UserSession` (refresh tokens hasheados), permissões por conta
+(`AccountPermission`) e por funcionalidade (`FeaturePermission`), além de `AuditLog`.
+"""
+
 import enum
 import uuid
 from datetime import datetime, timezone
@@ -10,7 +17,13 @@ from app.models.base import Base, TimestampMixin, UserRole
 
 
 class User(Base, TimestampMixin):
-    """Tabela de usuários do sistema (Admin e Membro)."""
+    """
+    Tabela de usuários do sistema (Admin e Membro).
+
+    Índices e colunas:
+        - `email`: Único e indexado para login rápido.
+        - `role`: Armazenado via `Enum(..., native_enum=False)` para portabilidade SQLite/PostgreSQL.
+    """
     __tablename__ = "users"
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -29,7 +42,7 @@ class User(Base, TimestampMixin):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     last_login_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
-    # Relacionamentos
+    # Relacionamentos em cascata: sessões de refresh e matriz de permissões do usuário
     sessions: Mapped[List["UserSession"]] = relationship(
         "UserSession",
         back_populates="user",
@@ -48,7 +61,12 @@ class User(Base, TimestampMixin):
 
 
 class UserSession(Base):
-    """Sessões ativas com refresh token rotativo armazenado como hash."""
+    """
+    Sessões ativas com refresh token rotativo armazenado como hash SHA-256.
+
+    Invariante: `refresh_token_hash` possui 64 hex chars e é indexado para troca de
+    token em O(1) sem armazenar o segredo original.
+    """
     __tablename__ = "user_sessions"
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -72,11 +90,16 @@ class UserSession(Base):
     )
     device_label: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
 
+    # Usuário dono desta sessão
     user: Mapped["User"] = relationship("User", back_populates="sessions")
 
 
 class AccountPermission(Base):
-    """Matriz de visibilidade e categorização por conta."""
+    """
+    Matriz de visibilidade e categorização por conta.
+
+    Restrição `uq_user_account_permission` garante no máximo uma regra por par (usuário, conta).
+    """
     __tablename__ = "account_permissions"
     __table_args__ = (
         UniqueConstraint("user_id", "account_id", name="uq_user_account_permission"),
@@ -106,11 +129,16 @@ class AccountPermission(Base):
         nullable=False,
     )
 
+    # Relacionamento reverso com o usuário alvo da permissão
     user: Mapped["User"] = relationship("User", back_populates="account_permissions")
 
 
 class FeaturePermission(Base):
-    """Permissões granulares de funcionalidades por usuário."""
+    """
+    Permissões granulares de funcionalidades por usuário.
+
+    Restrição `uq_user_feature_permission` garante unicidade por (usuário, feature_key).
+    """
     __tablename__ = "feature_permissions"
     __table_args__ = (
         UniqueConstraint("user_id", "feature_key", name="uq_user_feature_permission"),
@@ -130,11 +158,17 @@ class FeaturePermission(Base):
     feature_key: Mapped[str] = mapped_column(String(100), nullable=False)
     allowed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
+    # Relacionamento reverso com o usuário
     user: Mapped["User"] = relationship("User", back_populates="feature_permissions")
 
 
 class AuditLog(Base):
-    """Registro seguro de auditoria para ações sensíveis."""
+    """
+    Registro seguro de auditoria para ações sensíveis.
+
+    `actor_user_id` usa `ON DELETE SET NULL` para preservar a trilha histórica mesmo
+    que o usuário autor seja removido; `metadata_safe` usa JSON com variante JSONB.
+    """
     __tablename__ = "audit_logs"
 
     id: Mapped[uuid.UUID] = mapped_column(

@@ -1,3 +1,10 @@
+"""
+Pacote agregador dos modelos ORM SQLAlchemy do Hub Financeiro.
+
+Importa e reexporta todas as entidades, mixins e enums para garantir que o
+`Base.metadata` conheça todas as tabelas durante `create_all` e migrações Alembic.
+"""
+
 from app.models.base import Base, FinancialContext, TimestampMixin, UserRole
 from app.models.connection import (
     ConnectionStatus,
@@ -45,6 +52,7 @@ from app.models.planning import (
 )
 from app.models.webhook import WebhookEvent, WebhookEventStatus
 
+# Lista explícita de símbolos públicos expostos pelo pacote `app.models`
 __all__ = [
     "Base",
     "TimestampMixin",

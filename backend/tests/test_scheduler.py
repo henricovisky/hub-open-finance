@@ -1,3 +1,8 @@
+"""
+Testes do agendador de tarefas periódicas (APScheduler) e dos endpoints administrativos
+de monitoramento (/admin/system-status e /admin/sync-runs).
+"""
+
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, patch
 import pytest
@@ -131,7 +136,7 @@ async def test_admin_sync_runs_history_and_pagination(async_client: AsyncClient,
     admin_token = admin_login.json()["access_token"]
     admin_headers = {"Authorization": f"Bearer {admin_token}"}
 
-    # Consulta histórico
+    # Consulta histórico completo de sincronizações paginado
     runs_resp = await async_client.get("/api/v1/admin/sync-runs", headers=admin_headers)
     assert runs_resp.status_code == 200
     res_data = runs_resp.json()

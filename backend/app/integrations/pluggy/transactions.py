@@ -1,3 +1,10 @@
+"""
+Subcliente da API Pluggy para consulta de transações (`/v2/transactions`).
+
+Implementa listagem paginada com parsing da query string do cursor `next`
+retornado pela API v2 e iterador assíncrono completo por conta.
+"""
+
 from datetime import date
 from typing import AsyncIterator, Optional, Union
 from urllib.parse import parse_qsl, urlparse
@@ -5,7 +12,10 @@ from app.integrations.pluggy.schemas import PluggyTransaction, PluggyV2Transacti
 
 
 class TransactionsClient:
+    """Cliente de consulta e iteração paginada de transações na API v2 da Pluggy."""
+
     def __init__(self, request_fn):
+        """Inicializa o subcliente recebendo a função `request` autenticada do `PluggyClient`."""
         self._request = request_fn
 
     async def list(
@@ -68,6 +78,7 @@ class TransactionsClient:
             for tx in page.results:
                 yield tx
 
+            # Interrompe o loop quando não houver próximo cursor ou a página vier vazia
             if not page.next or not page.results:
                 break
 

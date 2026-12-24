@@ -1,3 +1,8 @@
+/**
+ * @fileoverview Página de Patrimônio & Investimentos (G-16 e G-17).
+ * Exibe a consolidação patrimonial, comparação de alocação atual vs. alvo por classe
+ * de ativos e um simulador simples de valor de aporte para rebalanceamento.
+ */
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -8,13 +13,19 @@ import { formatMoney, formatPP, formatPercent } from '@/lib/format';
 import { useTheme } from '@/app/providers/ThemeProvider';
 import { LineChart, PieChart, Calculator, ShieldCheck, ArrowUpRight } from 'lucide-react';
 
+/**
+ * Componente principal da página de Patrimônio & Investimentos.
+ * Consulta a alocação da carteira via API e calcula o patrimônio total custodiado.
+ */
 export function PortfolioPage() {
   const [searchParams] = useSearchParams();
   const { hideValues } = useTheme();
   const context = searchParams.get('context') || 'HOUSEHOLD';
 
+  // Valor digitado pelo usuário no simulador de aporte de rebalanceamento
   const [contributionAmount, setContributionAmount] = useState('5000');
 
+  // Busca alocação atual e metas por classe de ativo no endpoint de investimentos
   const { data: assetAllocation = [], isLoading } = useQuery({
     queryKey: ['portfolio-allocation', context],
     queryFn: async () => {
@@ -27,10 +38,12 @@ export function PortfolioPage() {
     },
   });
 
+  // Soma o valor atual de todas as classes de ativos para exibir no KPI principal
   const totalPortfolio = assetAllocation.reduce((acc: number, curr: any) => acc + (curr.currentVal || 0), 0);
 
   return (
     <div className="space-y-6">
+      {/* Cabeçalho da página */}
       <div>
         <h1 className="text-xl sm:text-2xl font-bold text-text-primary tracking-tight">Patrimônio & Investimentos</h1>
         <p className="text-xs text-text-muted mt-0.5">Alocação por classes de ativos, evolução histórica e simulador de aportes</p>
@@ -79,6 +92,7 @@ export function PortfolioPage() {
 
             <div className="space-y-3">
               {assetAllocation.map((item: any, idx: number) => {
+                // Diferença em pontos percentuais (p.p.) entre alocação atual e alvo
                 const diffPP = (item.current || 0) - (item.target || 0);
 
                 return (

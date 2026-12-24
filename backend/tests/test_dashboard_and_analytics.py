@@ -1,3 +1,12 @@
+"""
+Testes integrados dos endpoints de Dashboard, Analytics, Pulso Semanal e Briefing Hermes:
+- Métricas consolidadas e médias móveis de 3 meses (/dashboard/overview)
+- Agrupamento por categoria e variação percentual (/dashboard/categories)
+- Controle RBAC na categorização de transações (/transactions/{id})
+- Pulso semanal por escopo e limitação pelo saldo líquido real (/dashboard/weekly-pulse)
+- Briefing automatizado do Hermes com YoY, lembretes recorrentes e exclusões (/dashboard/hermes-briefing)
+"""
+
 import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -836,7 +845,7 @@ async def test_accounts_and_exclusions_with_hermes_token(
     assert resp_patch.status_code == 200
     assert resp_patch.json()["is_hidden"] is True
 
-    # Reativa a conta para testar o exclude_account_types
+    # Reativa a conta para testar o parâmetro exclude_account_types no briefing
     await async_client.patch(
         f"/api/v1/accounts/{acc_credit.id}",
         json={"is_hidden": False},
