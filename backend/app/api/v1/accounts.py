@@ -9,12 +9,13 @@ ou visibilidade (`is_hidden`, `is_active`).
 import uuid
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from app.api.deps import require_admin, require_user, require_user_or_hermes_token
 from app.core.database import get_db_session
 from app.models.base import FinancialContext, UserRole
+from app.models.connection import FinancialConnection
 from app.models.finance import Account, AccountType
 from app.models.user import AccountPermission, User
 from app.schemas.finance import AccountResponse, AccountUpdate
@@ -23,16 +24,65 @@ router = APIRouter(prefix="/accounts", tags=["accounts"])
 
 
 async def get_authorized_account_ids(db: AsyncSession, user: User) -> Optional[List[uuid.UUID]]:
-    """Retorna a lista de IDs de contas autorizadas para o usuário (ou None para ADMIN com acesso total)."""
-    if user.role == UserRole.ADMIN:
-        return None  # Total
+    """
+    Retorna os IDs de contas visíveis para o usuário (ou `None` para ADMIN com acesso total).
 
-    stmt = select(AccountPermission.account_id).where(
-        AccountPermission.user_id == user.id,
-        AccountPermission.can_view.is_(True),
+    Regra para MEMBER:
+        - Contas ativas e não ocultas do contexto `HOUSEHOLD` são visíveis por padrão,
+          salvo quando houver revogação explícita (`AccountPermission.can_view == False`).
+        - Contas de outros contextos ficam visíveis apenas quando concedidas explicitamente
+          (`AccountPermission.can_view == True`).
+    """
+    if user.role == UserRole.ADMIN:
+        return None  # Acesso total
+
+    # Busca permissões explícitas (concessões e revogações) do membro
+    perm_stmt = select(AccountPermission.account_id, AccountPermission.can_view).where(
+        AccountPermission.user_id == user.id
     )
-    result = await db.execute(stmt)
-    return list(result.scalars().all())
+    perms = (await db.execute(perm_stmt)).all()
+    explicit_allow = {acc_id for acc_id, can_view in perms if can_view}
+    explicit_deny = {acc_id for acc_id, can_view in perms if not can_view}
+
+    # Contas HOUSEHOLD ativas e visíveis entram por padrão para membros da família
+    hh_stmt = select(Account.id).where(
+        Account.owner_context == FinancialContext.HOUSEHOLD,
+        Account.is_active.is_(True),
+        Account.is_hidden.is_(False),
+    )
+    household_ids = set((await db.execute(hh_stmt)).scalars().all())
+
+    return list((household_ids - explicit_deny) | explicit_allow)
+
+
+async def get_categorizable_account_ids(db: AsyncSession, user: User) -> Optional[List[uuid.UUID]]:
+    """
+    Retorna os IDs de contas nas quais o usuário pode categorizar transações
+    (ou `None` para ADMIN com acesso total).
+
+    Regra para MEMBER:
+        - Contas `HOUSEHOLD` permitem categorização por padrão, salvo quando houver
+          registro explícito com `AccountPermission.can_categorize == False`.
+        - Contas de outros contextos exigem concessão explícita (`can_categorize == True`).
+    """
+    if user.role == UserRole.ADMIN:
+        return None
+
+    perm_stmt = select(AccountPermission.account_id, AccountPermission.can_categorize).where(
+        AccountPermission.user_id == user.id
+    )
+    perms = (await db.execute(perm_stmt)).all()
+    explicit_allow = {acc_id for acc_id, can_cat in perms if can_cat}
+    explicit_deny = {acc_id for acc_id, can_cat in perms if not can_cat}
+
+    hh_stmt = select(Account.id).where(
+        Account.owner_context == FinancialContext.HOUSEHOLD,
+        Account.is_active.is_(True),
+        Account.is_hidden.is_(False),
+    )
+    household_ids = set((await db.execute(hh_stmt)).scalars().all())
+
+    return list((household_ids - explicit_deny) | explicit_allow)
 
 
 @router.get("", response_model=List[AccountResponse])
@@ -50,7 +100,13 @@ async def list_accounts(
     - MEMBER: Acesso restrito exclusivamente às contas autorizadas na matriz de visibilidade.
     Por padrão exclui contas ocultas (is_hidden == False), a menos que include_hidden=True.
     """
-    stmt = select(Account).options(selectinload(Account.card))
+    # Contas de conexões removidas não aparecem, mesmo que ainda estejam ativas no banco
+    stmt = (
+        select(Account)
+        .options(selectinload(Account.card))
+        .outerjoin(FinancialConnection, Account.connection_id == FinancialConnection.id)
+        .where(or_(FinancialConnection.id.is_(None), FinancialConnection.deleted_at.is_(None)))
+    )
 
     # Filtra contas inativas e ocultas por padrão para preservar a limpeza da UI
     if not include_inactive:

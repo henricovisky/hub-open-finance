@@ -12,11 +12,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from app.api.deps import get_current_user
+from app.api.v1.accounts import get_authorized_account_ids
 from app.core.database import get_db_session
 from app.models.base import UserRole
 from app.models.finance import Account
 from app.models.investment import Bill
-from app.models.user import AccountPermission, User
+from app.models.user import User
 from app.schemas.investment import BillRead
 
 router = APIRouter(prefix="/bills", tags=["bills"])
@@ -36,16 +37,11 @@ async def list_bills(
     """
     stmt = select(Bill).join(Account).options(selectinload(Bill.account)).order_by(Bill.due_date.desc())
 
-    if current_user.role != UserRole.ADMIN:
-        # Subconsulta restringe faturas às contas explicitamente liberadas ao membro
-        allowed_subquery = (
-            select(AccountPermission.account_id)
-            .where(
-                AccountPermission.user_id == current_user.id,
-                AccountPermission.can_view == True,
-            )
-        )
-        stmt = stmt.where(Bill.account_id.in_(allowed_subquery))
+    authorized_ids = await get_authorized_account_ids(db, current_user)
+    if authorized_ids is not None:
+        if not authorized_ids:
+            return []
+        stmt = stmt.where(Bill.account_id.in_(authorized_ids))
 
     if account_id:
         stmt = stmt.where(Bill.account_id == account_id)
@@ -91,16 +87,9 @@ async def get_bill(
     if not bill:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Fatura não encontrada.")
 
-    if current_user.role != UserRole.ADMIN:
-        # Verifica permissão de visualização específica para a conta dona da fatura
-        perm_stmt = select(AccountPermission).where(
-            AccountPermission.user_id == current_user.id,
-            AccountPermission.account_id == bill.account_id,
-            AccountPermission.can_view == True,
-        )
-        perm = (await db.execute(perm_stmt)).scalar_one_or_none()
-        if not perm:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Acesso não autorizado a esta fatura.")
+    authorized_ids = await get_authorized_account_ids(db, current_user)
+    if authorized_ids is not None and bill.account_id not in authorized_ids:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Acesso não autorizado a esta fatura.")
 
     return BillRead(
         id=bill.id,

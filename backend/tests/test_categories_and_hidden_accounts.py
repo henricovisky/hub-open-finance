@@ -74,6 +74,25 @@ async def test_categories_endpoints(
     assert float(created_cat["budget_amount"]) == 150.00
     assert float(created_cat["budget_limit"]) == 150.00
 
+    # 4. Editar categoria (nome, orçamento e essencialidade)
+    cat_id = created_cat["id"]
+    patch_res = await async_client.patch(
+        f"/api/v1/categories/{cat_id}",
+        json={"name": "Streaming", "budget_amount": "200.00", "is_essential": True},
+        headers=headers,
+    )
+    assert patch_res.status_code == 200
+    patched = patch_res.json()
+    assert patched["name"] == "Streaming"
+    assert patched["is_essential"] is True
+    assert float(patched["budget_amount"]) == 200.00
+
+    # 5. Remover categoria
+    del_res = await async_client.delete(f"/api/v1/categories/{cat_id}", headers=headers)
+    assert del_res.status_code == 204
+    list_after = await async_client.get("/api/v1/categories", headers=headers)
+    assert all(c["id"] != cat_id for c in list_after.json())
+
 
 @pytest.mark.asyncio
 async def test_transaction_apply_to_similar(

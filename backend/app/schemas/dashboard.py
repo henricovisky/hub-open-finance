@@ -196,3 +196,6 @@ class HermesBriefingResponse(BaseModel):
     recurring_reminders: List[RecurringReminderItem]
     alerts: List[str]
     compact_markdown: str
+    # Campos de formatação alternativa para entrega no Telegram
+    telegram_markdown: Optional[str] = None
+    markdown: Optional[str] = None

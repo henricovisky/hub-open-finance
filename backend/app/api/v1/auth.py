@@ -13,6 +13,8 @@ from app.api.deps import require_user
 from app.core.config import settings
 from app.core.database import get_db_session
 from app.models.user import User
+from pydantic import BaseModel
+from app.core.security import verify_password
 from app.schemas.auth import LoginRequest, RefreshRequest, TokenResponse
 from app.schemas.user import UserResponse
 from app.schemas.user import UserResponse
@@ -133,6 +135,29 @@ async def logout(
     response.delete_cookie(key="access_token", samesite="lax")
     response.delete_cookie(key="refresh_token", samesite="lax")
     return {"message": "Sessão encerrada com sucesso."}
+
+
+class VerifyPasswordRequest(BaseModel):
+    """Payload enviado pela tela de bloqueio por inatividade para reconfirmar a senha."""
+
+    password: str
+
+
+@router.post("/verify-password", status_code=status.HTTP_200_OK)
+async def verify_current_password(
+    payload: VerifyPasswordRequest,
+    current_user: User = Depends(require_user),
+):
+    """
+    Valida a senha do usuário autenticado antes de desbloquear a interface.
+    Retorna HTTP 403 (em vez de 401) para não derrubar a sessão ativa por erro de digitação.
+    """
+    if not payload.password or not verify_password(payload.password, current_user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Senha incorreta.",
+        )
+    return {"verified": True}
 
 
 @router.get("/me", response_model=UserResponse)

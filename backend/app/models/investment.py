@@ -84,8 +84,56 @@ class AssetClass(Base):
         nullable=False,
     )
 
-    # Posições de investimento associadas a esta classe
-    investments: Mapped[List["Investment"]] = relationship("Investment", back_populates="asset_class")
+    # Posições de investimento associadas a esta classe (via classificação automática do sync)
+    investments: Mapped[List["Investment"]] = relationship(
+        "Investment", back_populates="asset_class", foreign_keys="Investment.asset_class_id"
+    )
+    # Alocações-alvo percentuais configuradas para esta classe por contexto
+    allocation_targets: Mapped[List["AssetAllocationTarget"]] = relationship(
+        "AssetAllocationTarget", back_populates="asset_class"
+    )
+
+
+class AssetAllocationTarget(Base):
+    """
+    Alocação alvo (%) por classe de ativo e contexto financeiro.
+
+    Restrição `uq_asset_allocation_target_class_context` garante unicidade por par (classe, contexto).
+    """
+    __tablename__ = "asset_allocation_targets"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+    asset_class_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("asset_classes.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    context: Mapped[str] = mapped_column(String(50), nullable=False, index=True)  # HOUSEHOLD, PERSONAL, INVESTMENT, ALL
+    target_pct: Mapped[Decimal] = mapped_column(Numeric(6, 2), nullable=False)  # 0.00 a 100.00
+    updated_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    # Relacionamentos com a classe alvo e o usuário responsável pela última atualização
+    asset_class = relationship("AssetClass", back_populates="allocation_targets")
+    updated_by_user = relationship("User")
+
+    __table_args__ = (
+        UniqueConstraint("asset_class_id", "context", name="uq_asset_allocation_target_class_context"),
+    )
 
 
 class Investment(Base, TimestampMixin):
@@ -121,6 +169,13 @@ class Investment(Base, TimestampMixin):
         nullable=True,
         index=True,
     )
+    # Reclassificação manual do usuário: tem prioridade sobre asset_class_id (definido pelo sync)
+    manual_asset_class_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("asset_classes.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     balance: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
     invested_amount: Mapped[Optional[Decimal]] = mapped_column(Numeric(18, 2), nullable=True)
     quantity: Mapped[Optional[Decimal]] = mapped_column(Numeric(18, 4), nullable=True)
@@ -132,9 +187,10 @@ class Investment(Base, TimestampMixin):
     status: Mapped[str] = mapped_column(String(50), default="ACTIVE", nullable=False)
     source_updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
-    # Relacionamentos com conta, classe de ativo e histórico de movimentações
+    # Relacionamentos com conta, classes de ativo (automática e manual) e histórico de movimentações
     account = relationship("Account", back_populates="investments")
-    asset_class = relationship("AssetClass", back_populates="investments")
+    asset_class = relationship("AssetClass", back_populates="investments", foreign_keys=[asset_class_id])
+    manual_asset_class = relationship("AssetClass", foreign_keys=[manual_asset_class_id])
     transactions: Mapped[List["InvestmentTransaction"]] = relationship(
         "InvestmentTransaction",
         back_populates="investment",

@@ -7,7 +7,7 @@ roteador versionado da API v1 e servir os arquivos estáticos do frontend SPA.
 """
 
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from app.api.v1.api import api_router
 from app.core.config import settings
@@ -107,6 +107,9 @@ if static_target:
         Invariante:
             Rotas `/api/v1/*` têm precedência por terem sido registradas anteriormente.
         """
+        # Impede que rotas de API inexistentes recebam fallback HTML 200 da SPA
+        if full_path == "api" or full_path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="Endpoint da API não encontrado.")
         file_path = static_target / full_path
         if full_path and file_path.is_file():
             return FileResponse(file_path)

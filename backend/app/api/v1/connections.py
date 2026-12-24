@@ -16,7 +16,7 @@ from app.core.database import get_db_session
 from app.core.pluggy import get_pluggy_client
 from app.integrations.pluggy import PluggyClient
 from app.integrations.pluggy.exceptions import PluggyError
-from app.models.connection import SyncTrigger
+from app.models.connection import FinancialConnection, SyncTrigger
 from app.models.user import User
 from app.schemas.connection import (
     ConnectCompleteRequest,
@@ -24,6 +24,7 @@ from app.schemas.connection import (
     ConnectionResponse,
     ConnectionSyncRunResponse,
     ConnectTokenResponse,
+    ConnectionUpdate,
 )
 from app.services.connection_service import ConnectionService
 from app.services.sync_service import SyncService
@@ -185,6 +186,38 @@ async def get_connection_detail(
 ):
     """Consulta detalhes e histórico de sincronização de uma conexão."""
     connection = await ConnectionService.get_connection_detail(db, connection_id)
+    return connection
+
+
+@router.patch("/{connection_id}", response_model=ConnectionResponse)
+async def update_connection(
+    connection_id: uuid.UUID,
+    payload: ConnectionUpdate,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Atualiza metadados da conexão (contexto padrão e nome de exibição). Restrito ao ADMIN."""
+    stmt = select(FinancialConnection).where(
+        FinancialConnection.id == connection_id,
+        FinancialConnection.deleted_at.is_(None),
+    )
+    result = await db.execute(stmt)
+    connection = result.scalar_one_or_none()
+
+    if not connection:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Conexão não encontrada.",
+        )
+
+    if payload.institution_context is not None:
+        connection.institution_context = payload.institution_context
+
+    if payload.display_name is not None:
+        connection.display_name = payload.display_name
+
+    await db.commit()
+    await db.refresh(connection)
     return connection
 
 

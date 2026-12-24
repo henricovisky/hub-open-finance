@@ -1,0 +1,30 @@
+# Compose de produção para o servidor Molotov (VPS Oracle).
+# Requer rede externa `infra-net` e variável `DATABASE_URL` definida no ambiente ou em `./backend/.env`.
+services:
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: hub_financeiro_api
+    restart: unless-stopped
+    environment:
+      - DATABASE_URL=${DATABASE_URL}
+    env_file:
+      - ./backend/.env
+    ports:
+      - "100.117.94.72:8000:8000"
+    volumes:
+      - ./frontend:/app/frontend:ro
+      - ./backend/app:/app/app:ro
+      - ./backend/migrations:/app/migrations:ro
+    networks:
+      - infra-net
+    healthcheck:
+      test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/api/v1/health\").read()'"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+networks:
+  infra-net:
+    external: true

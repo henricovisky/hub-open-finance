@@ -19,7 +19,7 @@ from app.core.database import get_db_session
 from app.models.base import FinancialContext, UserRole
 from app.models.finance import Account, Category, Transaction, TransactionType
 from app.models.user import User
-from app.schemas.finance import CategoryCreate, CategoryResponse
+from app.schemas.finance import CategoryCreate, CategoryResponse, CategoryUpdate
 
 router = APIRouter(prefix="/categories", tags=["categories"])
 
@@ -273,3 +273,50 @@ async def seed_default_categories(
         "created_count": len(created),
         "created": created,
     }
+
+
+@router.patch("/{category_id}", response_model=CategoryResponse)
+async def update_category(
+    category_id: uuid.UUID,
+    payload: CategoryUpdate,
+    current_user: User = Depends(require_user),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Edita nome, orçamento, ícone, cor e essencialidade de uma categoria."""
+    category = (await db.execute(select(Category).where(Category.id == category_id))).scalar_one_or_none()
+    if not category:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Categoria não encontrada.")
+    if category.context == FinancialContext.PERSONAL and current_user.role != UserRole.ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Apenas o Administrador pode editar categorias do contexto Pessoal.",
+        )
+
+    data = payload.model_dump(exclude_unset=True, exclude={"budget_limit"})
+    if "name" in data and data["name"] is not None:
+        data["name"] = data["name"].strip()
+    for field, value in data.items():
+        setattr(category, field, value)
+    category.updated_at = datetime.now(timezone.utc)
+    await db.commit()
+    await db.refresh(category)
+    return CategoryResponse.model_validate(category)
+
+
+@router.delete("/{category_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_category(
+    category_id: uuid.UUID,
+    current_user: User = Depends(require_user),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Remove uma categoria; lançamentos vinculados permanecem sem categoria (`SET NULL`)."""
+    category = (await db.execute(select(Category).where(Category.id == category_id))).scalar_one_or_none()
+    if not category:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Categoria não encontrada.")
+    if category.context == FinancialContext.PERSONAL and current_user.role != UserRole.ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Apenas o Administrador pode remover categorias do contexto Pessoal.",
+        )
+    await db.delete(category)
+    await db.commit()

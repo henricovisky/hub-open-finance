@@ -14,11 +14,11 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from app.api.deps import require_user
-from app.api.v1.accounts import get_authorized_account_ids
+from app.api.v1.accounts import get_authorized_account_ids, get_categorizable_account_ids
 from app.core.database import get_db_session
 from app.models.base import FinancialContext, UserRole
 from app.models.finance import Account, Transaction, TransactionType
-from app.models.user import AccountPermission, User
+from app.models.user import User
 from app.schemas.finance import (
     TransactionListResponse,
     TransactionResponse,
@@ -120,15 +120,9 @@ async def get_transaction(
     if not tx:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Transação não encontrada.")
 
-    if current_user.role != UserRole.ADMIN:
-        perm_stmt = select(AccountPermission).where(
-            AccountPermission.user_id == current_user.id,
-            AccountPermission.account_id == tx.account_id,
-            AccountPermission.can_view == True,
-        )
-        perm = (await db.execute(perm_stmt)).scalar_one_or_none()
-        if not perm:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Transação não encontrada.")
+    authorized_ids = await get_authorized_account_ids(db, current_user)
+    if authorized_ids is not None and tx.account_id not in authorized_ids:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Transação não encontrada.")
 
     return TransactionResponse.model_validate(tx)
 
@@ -153,18 +147,12 @@ async def update_transaction(
     if not tx:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Transação não encontrada.")
 
-    if current_user.role != UserRole.ADMIN:
-        perm_stmt = select(AccountPermission).where(
-            AccountPermission.user_id == current_user.id,
-            AccountPermission.account_id == tx.account_id,
-            AccountPermission.can_categorize == True,
+    categorizable_ids = await get_categorizable_account_ids(db, current_user)
+    if categorizable_ids is not None and tx.account_id not in categorizable_ids:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Permissão insuficiente para categorizar transações desta conta.",
         )
-        perm = (await db.execute(perm_stmt)).scalar_one_or_none()
-        if not perm:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Permissão insuficiente para categorizar transações desta conta.",
-            )
 
     update_data = payload.model_dump(exclude_unset=True)
     apply_similar = update_data.pop("apply_to_similar", False)
@@ -212,16 +200,8 @@ async def bulk_update_transactions(
     result = await db.execute(stmt)
     txs = list(result.scalars().all())
 
-    if current_user.role != UserRole.ADMIN:
-        account_ids = {t.account_id for t in txs}
-        perm_stmt = select(AccountPermission.account_id).where(
-            AccountPermission.user_id == current_user.id,
-            AccountPermission.account_id.in_(account_ids),
-            AccountPermission.can_categorize == True,
-        )
-        allowed_acc_ids = set((await db.execute(perm_stmt)).scalars().all())
-    else:
-        allowed_acc_ids = None
+    categorizable_ids = await get_categorizable_account_ids(db, current_user)
+    allowed_acc_ids = set(categorizable_ids) if categorizable_ids is not None else None
 
     # Pula silenciosamente transações de contas sem permissão can_categorize
     updated_count = 0

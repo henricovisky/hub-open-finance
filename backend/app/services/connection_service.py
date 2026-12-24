@@ -10,10 +10,12 @@ import uuid
 from datetime import datetime, timezone
 from typing import List, Optional
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from app.integrations.pluggy import PluggyClient
+from app.models.base import FinancialContext
+from app.models.finance import Account
 from app.models.connection import (
     ConnectionStatus,
     ConnectionSyncRun,
@@ -67,6 +69,14 @@ class ConnectionService:
         institution_name = pluggy_item.connector.name if pluggy_item.connector else "Instituição Desconhecida"
         internal_status = map_pluggy_status_to_internal(pluggy_item.status)
 
+        # Infere contexto padrão da instituição a partir do nome (editável depois via PATCH /connections/{id})
+        institution_context = FinancialContext.HOUSEHOLD
+        inst_name_lower = institution_name.lower()
+        if any(kw in inst_name_lower for kw in ["pessoal", "personal", "individual"]):
+            institution_context = FinancialContext.PERSONAL
+        elif any(kw in inst_name_lower for kw in ["work", "empresa", "corporate", "business"]):
+            institution_context = FinancialContext.PERSONAL
+
         # 2. Busca ou criação da conexão no banco local (evita duplicações em reconexões)
         stmt = select(FinancialConnection).where(FinancialConnection.pluggy_item_id == item_id)
         result = await db.execute(stmt)
@@ -79,6 +89,7 @@ class ConnectionService:
             conn.status_detail = pluggy_item.status_detail
             conn.deleted_at = None
             conn.last_sync_at = now
+            conn.institution_context = institution_context
         else:
             conn = FinancialConnection(
                 provider="PLUGGY",
@@ -92,6 +103,7 @@ class ConnectionService:
                 consent_expires_at=pluggy_item.consent_expires_at,
                 last_sync_at=now,
                 created_at=now,
+                institution_context=institution_context,
             )
             db.add(conn)
 
@@ -208,6 +220,13 @@ class ConnectionService:
         now = datetime.now(timezone.utc)
         conn.deleted_at = now
         conn.status = ConnectionStatus.DISCONNECTED
+
+        # Desativa contas da conexão removida de forma reversível (preserva histórico)
+        await db.execute(
+            update(Account)
+            .where(Account.connection_id == conn.id)
+            .values(is_active=False)
+        )
 
         # Tenta remover na Pluggy
         try:

@@ -189,7 +189,7 @@ async def test_member_visibility_isolation(async_client: AsyncClient, test_db_se
     test_db_session.add_all([tx1, tx2])
     await test_db_session.commit()
 
-    # 1. Login como MEMBER antes de ter permissão
+    # 1. Login como MEMBER: pela regra HOUSEHOLD-default, vê automaticamente a conta da CASA e NÃO vê a PESSOAL
     async_client.cookies.clear()
     member_login = await async_client.post(
         "/api/v1/auth/login",
@@ -198,25 +198,9 @@ async def test_member_visibility_isolation(async_client: AsyncClient, test_db_se
     member_token = member_login.json()["access_token"]
     member_headers = {"Authorization": f"Bearer {member_token}"}
 
-    # Deve receber lista vazia (negar por padrão)
     member_accs = await async_client.get("/api/v1/accounts", headers=member_headers)
     assert member_accs.status_code == 200
-    assert len(member_accs.json()) == 0
-
-    # 2. Concede permissão para a conta da CASA apenas
-    permission = AccountPermission(
-        user_id=member_user.id,
-        account_id=acc_household.id,
-        can_view=True,
-        can_categorize=True,
-    )
-    test_db_session.add(permission)
-    await test_db_session.commit()
-
-    # Agora o MEMBER deve ver apenas a conta da CASA
-    member_accs_after = await async_client.get("/api/v1/accounts", headers=member_headers)
-    assert member_accs_after.status_code == 200
-    results = member_accs_after.json()
+    results = member_accs.json()
     assert len(results) == 1
     assert results[0]["id"] == str(acc_household.id)
     assert results[0]["name"] == "Nubank Casa"
@@ -231,6 +215,20 @@ async def test_member_visibility_isolation(async_client: AsyncClient, test_db_se
     tx_results = member_txs.json()["results"]
     assert len(tx_results) == 1
     assert tx_results[0]["description"] == "Feira da Semana"
+
+    # 2. Revogação explícita (can_view=False) bloqueia até mesmo a conta da CASA
+    revoke_perm = AccountPermission(
+        user_id=member_user.id,
+        account_id=acc_household.id,
+        can_view=False,
+        can_categorize=False,
+    )
+    test_db_session.add(revoke_perm)
+    await test_db_session.commit()
+
+    member_accs_revoked = await async_client.get("/api/v1/accounts", headers=member_headers)
+    assert member_accs_revoked.status_code == 200
+    assert len(member_accs_revoked.json()) == 0
 
 
 @pytest.mark.asyncio

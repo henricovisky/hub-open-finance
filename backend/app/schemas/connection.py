@@ -6,6 +6,7 @@ import uuid
 from datetime import datetime
 from typing import List, Optional
 from pydantic import BaseModel, ConfigDict, Field
+from app.models.base import FinancialContext
 from app.models.connection import ConnectionStatus, SyncStatus, SyncTrigger
 
 
@@ -80,6 +81,15 @@ class ConnectionResponse(BaseModel):
     last_successful_sync_at: Optional[datetime] = None
     consent_expires_at: Optional[datetime] = None
     created_at: datetime
+    institution_context: Optional[FinancialContext] = None
+    display_name: Optional[str] = None
+
+
+class ConnectionUpdate(BaseModel):
+    """Payload de atualização parcial de metadados de uma conexão financeira."""
+
+    institution_context: Optional[FinancialContext] = None
+    display_name: Optional[str] = None
 
 
 class ConnectionDetailResponse(ConnectionResponse):

@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from app.integrations.pluggy import PluggyClient
 from app.integrations.pluggy.exceptions import PluggyError
+from app.models.base import FinancialContext
 from app.models.connection import (
     ConnectionStatus,
     ConnectionSyncRun,
@@ -173,9 +174,13 @@ def categorize_investment(
     if "BDR" in st or "GLOBAL" in st or "BDR" in n or "IVVB11" in c or "IVVB11" in n or "SP500" in n or "S&P" in n or "NASDAQ" in n:
         return "INTERNACIONAL"
 
+    # CDB é classificado por padrão como Reserva de Emergência (editável manualmente sem sobrescrita no sync)
+    if st == "CDB" or "CDB" in n:
+        return "RESERVA_EMERGENCIA"
+
     # Renda Fixa
-    rf_subtypes = {"CDB", "LCI", "LCA", "CRI", "CRA", "DEBENTURE", "DEBÊNTURE", "TESOURO", "LC", "FIXED_INCOME"}
-    if st in rf_subtypes or t == "FIXED_INCOME" or any(k in n for k in ["TESOURO", "CDB", "LCI", "LCA", "DEBENTURE", "POUPANÇA"]):
+    rf_subtypes = {"LCI", "LCA", "CRI", "CRA", "DEBENTURE", "DEBÊNTURE", "TESOURO", "LC", "FIXED_INCOME"}
+    if st in rf_subtypes or t == "FIXED_INCOME" or any(k in n for k in ["TESOURO", "LCI", "LCA", "DEBENTURE", "POUPANÇA"]):
         return "RENDA_FIXA"
 
     # Ações / Renda Variável Nacional
@@ -200,6 +205,7 @@ DEFAULT_ASSET_CLASSES = [
     {"code": "CRIPTO", "name": "Criptoativos"},
     {"code": "PREVIDENCIA", "name": "Previdência Privada (PGBL / VGBL)"},
     {"code": "OUTROS", "name": "Outros Ativos / Alternativos"},
+    {"code": "RESERVA_EMERGENCIA", "name": "Reserva de Emergência"},
 ]
 
 
@@ -306,8 +312,16 @@ class SyncService:
                     acc_result = await db.execute(acc_stmt)
                     account = acc_result.scalar_one_or_none()
 
-                    acc_type_str = (p_acc.type or "BANK").upper()
-                    acc_type = AccountType(acc_type_str) if acc_type_str in AccountType.__members__ else AccountType.OTHER
+                    # Mapeia tipo da conta Pluggy para o enum interno AccountType
+                    pluggy_type = (p_acc.type or "BANK").upper()
+                    type_mapping = {
+                        "BANK": AccountType.BANK,
+                        "CREDIT": AccountType.CREDIT,
+                        "INVESTMENT": AccountType.INVESTMENT,
+                        "INVESTMENTS": AccountType.INVESTMENT,
+                        "CUSTODY": AccountType.INVESTMENT,
+                    }
+                    acc_type = type_mapping.get(pluggy_type, AccountType.OTHER)
 
                     # Regra de ativação: se for item Nubank, ativa apenas a conta corrente (CHECKING_ACCOUNT)
                     is_nubank = (conn.pluggy_item_id == "9bbc4ce2-443c-4c34-bb87-bcc5826d6b20" or 
@@ -319,14 +333,24 @@ class SyncService:
                     else:
                         is_active_acc = True
 
+                    # Contexto padrão herdado pelas contas novas da conexão
+                    account_context = conn.institution_context if hasattr(conn, "institution_context") and conn.institution_context else FinancialContext.HOUSEHOLD
+
                     if account:
+                        # Se a conta estava ligada a uma conexão removida, reatribui para a conexão ativa
+                        if account.connection_id != conn.id:
+                            old_conn = await db.get(FinancialConnection, account.connection_id)
+                            if old_conn and old_conn.deleted_at is not None:
+                                account.connection_id = conn.id
+                                records_updated += 1
                         account.name = p_acc.name
                         account.type = acc_type
                         account.subtype = p_acc.subtype
                         account.current_balance = p_acc.balance
                         account.currency = p_acc.currency_code
-                        account.is_active = is_active_acc
+                        account.is_active = is_active_acc and conn.deleted_at is None
                         account.last_synced_at = now
+                        # owner_context definido manualmente é preservado no sync
                     else:
                         account = Account(
                             connection_id=conn.id,
@@ -336,7 +360,7 @@ class SyncService:
                             subtype=p_acc.subtype,
                             currency=p_acc.currency_code,
                             current_balance=p_acc.balance,
-                            owner_context="HOUSEHOLD",
+                            owner_context=account_context,
                             is_active=is_active_acc,
                             last_synced_at=now,
                         )
@@ -458,10 +482,32 @@ class SyncService:
                 asset_classes_map = await SyncService.ensure_asset_classes(db)
                 try:
                     investments_data = await client.investments.list(item_id=conn.pluggy_item_id)
-                    # Encontra uma conta de investimento para associar, ou utiliza a primeira disponível
+                    # Encontra ou cria uma conta técnica de custódia para associar investimentos da conexão
                     inv_account = next((a for a in account_map.values() if a.type == AccountType.INVESTMENT), None)
-                    if not inv_account and account_map:
-                        inv_account = list(account_map.values())[0]
+                    custody_id = f"custody-{conn.pluggy_item_id}"
+                    if not inv_account and investments_data:
+                        inv_account = (await db.execute(
+                            select(Account).where(Account.pluggy_account_id == custody_id)
+                        )).scalar_one_or_none()
+                        if inv_account:
+                            account_map[custody_id] = inv_account
+                    if not inv_account and investments_data:
+                        inv_account = Account(
+                            connection_id=conn.id,
+                            pluggy_account_id=custody_id,
+                            name=f"Custódia - {conn.institution_name}",
+                            type=AccountType.INVESTMENT,
+                            subtype="CUSTODY",
+                            currency="BRL",
+                            current_balance=Decimal("0.00"),
+                            owner_context=conn.institution_context or FinancialContext.HOUSEHOLD,
+                            is_active=True,
+                            is_hidden=True,
+                            last_synced_at=now,
+                        )
+                        db.add(inv_account)
+                        await db.flush()
+                        account_map[custody_id] = inv_account
 
                     if inv_account and investments_data:
                         for p_inv in investments_data:
@@ -477,7 +523,17 @@ class SyncService:
                                 code=p_inv.code,
                             )
                             asset_class_id = asset_classes_map.get(macro_class)
-                            bal = p_inv.balance if p_inv.balance is not None else (p_inv.value or Decimal("0.00"))
+
+                            # Calcula saldo com fallback seguro: balance -> value -> quantity * amount
+                            bal = Decimal("0.00")
+                            if p_inv.balance is not None and p_inv.balance > 0:
+                                bal = p_inv.balance
+                            elif p_inv.value is not None and p_inv.value > 0:
+                                bal = p_inv.value
+                            elif p_inv.quantity is not None and p_inv.quantity > 0:
+                                if p_inv.amount is not None and p_inv.amount > 0:
+                                    estimated = p_inv.quantity * p_inv.amount
+                                    bal = estimated if estimated > 0 else p_inv.amount
 
                             if local_inv:
                                 local_inv.name = p_inv.name
@@ -575,7 +631,11 @@ class SyncService:
                     cash_personal += bal
 
         # 2. Posições de Investimentos (excluindo contas ocultas)
-        inv_stmt = select(Investment).options(selectinload(Investment.account), selectinload(Investment.asset_class))
+        inv_stmt = select(Investment).options(
+            selectinload(Investment.account),
+            selectinload(Investment.asset_class),
+            selectinload(Investment.manual_asset_class),
+        )
         inv_res = await db.execute(inv_stmt)
         investments = inv_res.scalars().all()
 
@@ -601,10 +661,11 @@ class SyncService:
             else:
                 inv_personal += bal
 
-            # Agregação por classe de ativos
-            ac_code = inv.asset_class.code if inv.asset_class else "OUTROS"
-            ac_name = inv.asset_class.name if inv.asset_class else "Outros Ativos"
-            ac_id = inv.asset_class.id if inv.asset_class else None
+            # Agregação por classe de ativos (reclassificação manual tem prioridade sobre sync)
+            ac = inv.manual_asset_class or inv.asset_class
+            ac_code = ac.code if ac else "OUTROS"
+            ac_name = ac.name if ac else "Outros Ativos"
+            ac_id = ac.id if ac else None
 
             if ac_code not in asset_class_totals:
                 asset_class_totals[ac_code] = (ac_name, ac_id, Decimal("0.00"))

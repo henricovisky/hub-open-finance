@@ -322,8 +322,10 @@ async def get_dashboard_overview(
 
     has_stale = any(_check_stale(c.last_sync_at) for c in connections)
 
-    # 7. Orçamento e agrupamento Essencial vs Não Essencial
+    # 7. Orçamento e agrupamento Essencial vs Não Essencial (respeitando o contexto selecionado)
     cat_stmt = select(Category).where(Category.name.not_in(["💼 Salário", "💵 Outras Entradas"]))
+    if applied_context != "ALL":
+        cat_stmt = cat_stmt.where(Category.context == applied_context)
     categories = (await db.execute(cat_stmt)).scalars().all()
     total_budget = sum((c.budget_amount or Decimal("0.00") for c in categories), Decimal("0.00"))
     total_budget_diff = total_budget - monthly_expenses
@@ -768,6 +770,7 @@ async def get_dashboard_categories(
     period: Optional[str] = Query(None, description="Formato YYYY-MM"),
     exclude_account_types: Optional[str] = Query(None, description="Tipos a excluir separados por vírgula, ex.: CREDIT"),
     exclude_account_ids: Optional[str] = Query(None, description="UUIDs de contas a excluir separados por vírgula"),
+    format: str = Query("compact", description="Formato da resposta: compact|markdown|telegram"),
     current_user: User = Depends(require_user_or_hermes_token),
     db: AsyncSession = Depends(get_db_session),
 ):
@@ -895,6 +898,7 @@ async def get_hermes_briefing(
     lookahead_days: int = Query(10, ge=1, le=31, description="Janela em dias para lembrar pagamentos recorrentes"),
     exclude_account_types: Optional[str] = Query(None, description="Tipos a excluir separados por vírgula, ex.: CREDIT"),
     exclude_account_ids: Optional[str] = Query(None, description="UUIDs de contas a excluir separados por vírgula"),
+    format: str = Query("compact", description="Formato da resposta: compact|markdown|telegram"),
     current_user: User = Depends(require_user_or_hermes_token),
     db: AsyncSession = Depends(get_db_session),
 ):
@@ -1248,6 +1252,22 @@ async def get_hermes_briefing(
         top_rem = "; ".join(f"{r.title} (~{_fmt_brl(r.expected_amount)}, dia {r.due_day})" for r in reminders[:3])
         lines.append(f"• Lembretes recorrentes: {top_rem}")
 
+    compact_markdown = "\n".join(lines)
+
+    # Formato alternativo estruturado para leitura rápida no Telegram
+    telegram_markdown = _build_telegram_briefing(
+        weekly=weekly,
+        overview=overview,
+        period_str=period_str,
+        applied_context=applied_context,
+        vs_3m_pct=vs_3m_pct,
+        same_month_last_year=same_month_last_year,
+        top_category_deviations=top_category_deviations,
+        reminders=reminders,
+        alerts=alerts,
+        ctx_title_map=ctx_title_map,
+    )
+
     monthly_summary = {
         "income": str(overview.monthly_income),
         "expenses": str(overview.monthly_expenses),
@@ -1271,5 +1291,124 @@ async def get_hermes_briefing(
         top_category_deviations=top_category_deviations,
         recurring_reminders=reminders,
         alerts=alerts,
-        compact_markdown="\n".join(lines),
+        compact_markdown=compact_markdown,
+        telegram_markdown=telegram_markdown if format in ("telegram", "markdown") else None,
+        markdown=telegram_markdown if format == "markdown" else None,
     )
+
+
+def _build_telegram_briefing(
+    weekly,
+    overview,
+    period_str: str,
+    applied_context: str,
+    vs_3m_pct,
+    same_month_last_year,
+    top_category_deviations,
+    reminders,
+    alerts,
+    ctx_title_map: dict,
+) -> str:
+    """Monta a versão detalhada do briefing financeiro formatada para Telegram."""
+    ctx_label = ctx_title_map.get(applied_context, applied_context)
+    week_label = weekly.week_label
+    today = datetime.now(timezone.utc).date()
+    day_of_week = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"][today.weekday()]
+    day_of_week_num = today.weekday() + 1
+
+    target_to_show = weekly.planned_weekly_target if weekly.planned_weekly_target > Decimal("0.00") else weekly.weekly_target
+    pct_of_target = round(float((weekly.spent_this_week / target_to_show) * Decimal("100.0")), 0) if target_to_show > Decimal("0.00") else 0.0
+
+    # Barra visual de progresso em 10 blocos
+    filled = max(0, min(10, int(pct_of_target / 10)))
+    bar = "█" * filled + "░" * (10 - filled)
+
+    daily_free = (
+        max(Decimal("0.00"), weekly.remaining_this_week) / max(1, weekly.days_remaining_in_week)
+        if weekly.days_remaining_in_week > 0
+        else Decimal("0.00")
+    )
+
+    month_elapsed = overview.month_elapsed_pct / 100.0 if overview.month_elapsed_pct > 0 else 0.01
+    projected_monthly = (
+        (overview.monthly_expenses / Decimal(str(month_elapsed))).quantize(Decimal("0.01"))
+        if month_elapsed > 0
+        else overview.monthly_expenses
+    )
+
+    # Destaca categoria "Outros" quando acumula parcela relevante do mês
+    outros_alert = None
+    for d in top_category_deviations:
+        if "outro" in d.category_name.lower() or "❓" in d.category_name:
+            if d.current_amount > Decimal("100") or (
+                overview.monthly_expenses > 0 and float(d.current_amount / overview.monthly_expenses * 100) > 15
+            ):
+                outros_alert = (
+                    f'Atenção: "{d.category_name}" já soma {_fmt_brl(d.current_amount)} — '
+                    "vale categorizar para não perder rastreio."
+                )
+                break
+
+    reminder_lines = []
+    for r in reminders[:5]:
+        if r.days_until_due is not None:
+            due_str = f"{r.due_day:02d}/{period_str[5:7]} ({r.days_until_due} dia{'s' if r.days_until_due != 1 else ''})"
+        else:
+            due_str = f"{r.due_day:02d}/{period_str[5:7]}"
+        clean_title = r.title.replace("Transferência enviada pelo Pix|", "").replace("Pagamento de fatura", "Fatura do cartão")
+        reminder_lines.append(f"• {due_str}: {clean_title} · ~{_fmt_brl(r.expected_amount)}")
+
+    bill_paid = any("fatura" in r.title.lower() and (r.days_until_due is not None and r.days_until_due <= 0) for r in reminders)
+    if bill_paid:
+        reminder_lines.append("(Fatura dia 07 já contabilizada)")
+
+    if weekly.status == "OVER":
+        ritmo = f"Semana acima do teto em {_fmt_brl(abs(weekly.remaining_this_week))}. "
+    elif weekly.status == "ATTENTION":
+        ritmo = f"Ritmo semanal acelerado: restam {_fmt_brl(weekly.remaining_this_week)} para {weekly.days_remaining_in_week} dias. "
+    else:
+        ritmo = (
+            f"Semana super controlada (apenas {_fmt_brl(weekly.spent_this_week)} gastos até {day_of_week.lower()}), "
+            "o que dá folga real para o fim de semana. "
+        )
+
+    if vs_3m_pct is not None and vs_3m_pct >= 8:
+        mes_part = f"No mês, porém, o ritmo acumulado está {vs_3m_pct:+.0f}% acima do padrão para o dia {today.day} por conta da fatura do cartão. "
+    elif vs_3m_pct is not None and vs_3m_pct <= -8:
+        mes_part = f"No mês, o ritmo está {abs(vs_3m_pct):.0f}% abaixo da média — boa margem. "
+    else:
+        mes_part = "No mês, o ritmo segue dentro da média histórica. "
+
+    if daily_free > 0:
+        acao = (
+            f"Mantenha os gastos variáveis do fim de semana abaixo de {_fmt_brl(daily_free * weekly.days_remaining_in_week)} "
+            "para preservar a margem antes dos débitos da semana que vem."
+        )
+    else:
+        acao = "Evite novos gastos variáveis até a virada da semana."
+
+    planner = ritmo + mes_part + acao
+
+    lines = [
+        f"📊 BRIEFING FINANCEIRO · {ctx_label.upper()} ({week_label})",
+        "",
+        f"🟢 RITMO DA SEMANA ({day_of_week} · Dia {day_of_week_num}/7)",
+        f"[{bar}] {pct_of_target:.0f}% usado ({_fmt_brl(weekly.spent_this_week)} / {_fmt_brl(target_to_show)})",
+        f"Livre até domingo: {_fmt_brl(max(Decimal('0.00'), weekly.remaining_this_week))} (~{_fmt_brl(daily_free)}/dia)",
+        "",
+        f"📅 SAÚDE DO MÊS (até {today.day:02d}/{today.month:02d})",
+        (
+            f"• Gasto acumulado: {_fmt_brl(overview.monthly_expenses)} (vs. {_fmt_brl(overview.three_month_avg_expenses)} no mesmo dia da média 3m → {vs_3m_pct:+.1f}%)"
+            if vs_3m_pct is not None
+            else f"• Gasto acumulado: {_fmt_brl(overview.monthly_expenses)}"
+        ),
+        f"• Projeção de fechamento: {_fmt_brl(projected_monthly)} (dentro da média histórica de {_fmt_brl(overview.three_month_avg_expenses)})",
+    ]
+    if outros_alert:
+        lines.append(f"• {outros_alert}")
+
+    lines.extend(["", f"🔔 PRÓXIMOS VENCIMENTOS ({ctx_label})"])
+    lines.extend(reminder_lines or ["• Nenhum vencimento próximo nos próximos dias."])
+    lines.extend(["", "🧠 VISÃO DO PLANEJADOR", planner])
+
+    return "\n".join(lines)

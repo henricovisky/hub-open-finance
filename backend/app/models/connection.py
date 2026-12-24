@@ -12,7 +12,7 @@ from typing import List, Optional
 from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from app.models.base import Base, TimestampMixin
+from app.models.base import Base, FinancialContext, TimestampMixin
 
 
 class ConnectionStatus(str, enum.Enum):
@@ -103,6 +103,12 @@ class FinancialConnection(Base, TimestampMixin):
     last_sync_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     last_successful_sync_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Contexto padrão das contas desta instituição (HOUSEHOLD, PERSONAL, WORK)
+    institution_context: Mapped[Optional[FinancialContext]] = mapped_column(
+        String(50), nullable=True
+    )
+    # Nome de exibição editável pelo usuário (ex.: "Rico Investimentos", "Nubank Cartão")
+    display_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
 
     # Relacionamentos: usuário dono, histórico de sync ordenado do mais recente ao mais antigo e contas ligadas
     owner = relationship("User")

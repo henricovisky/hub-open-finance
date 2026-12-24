@@ -126,8 +126,11 @@ async def test_sync_nubank_uses_existing_connection():
 
 
 @pytest.mark.asyncio
-async def test_sync_nubank_404_returns_clear_error():
+async def test_sync_nubank_404_returns_clear_error(monkeypatch):
     """Valida que sync_nubank retorna erro 404 claro quando item não existe na Pluggy."""
+    from app.core.config import settings
+    # Isola o teste do valor local definido em backend/.env
+    monkeypatch.setattr(settings, "PLUGGY_ITEM_NUBANK", "9bbc4ce2-443c-4c34-bb87-bcc5826d6b20")
     from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
     from app.models.base import Base
     from app.models.user import User, UserRole
@@ -187,8 +190,11 @@ async def test_sync_nubank_404_returns_clear_error():
 
 
 @pytest.mark.asyncio
-async def test_sync_nubank_creates_connection_if_not_exists():
+async def test_sync_nubank_creates_connection_if_not_exists(monkeypatch):
     """Valida que sync_nubank cria conexão se não existe e item está disponível."""
+    from app.core.config import settings
+    # Isola o teste do valor local definido em backend/.env
+    monkeypatch.setattr(settings, "PLUGGY_ITEM_NUBANK", "9bbc4ce2-443c-4c34-bb87-bcc5826d6b20")
     from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
     from app.models.base import Base
     from app.models.user import User, UserRole

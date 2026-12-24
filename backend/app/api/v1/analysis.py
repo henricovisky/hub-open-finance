@@ -27,7 +27,7 @@ from app.schemas.analysis import EmergencyReserveResponse, NetWorthMonth, NetWor
 router = APIRouter(prefix="/analysis", tags=["analysis"])
 
 # Classes de ativo tratadas como elegíveis para a reserva (liquidez), por hipótese explícita.
-ELIGIBLE_INVESTMENT_CLASSES = ("RENDA_FIXA",)
+ELIGIBLE_INVESTMENT_CLASSES = ("RENDA_FIXA", "RESERVA_EMERGENCIA")
 BILL_OPEN_STATUSES = ("OPEN", "CLOSED", "OVERDUE")
 
 
@@ -168,7 +168,7 @@ async def get_emergency_reserve(
     for name, amount in rows:
         if "investimento" in name.lower():
             continue
-        net_spend = max(Decimal("0.00"), -_to_decimal(amount))
+        net_spend = abs(_to_decimal(amount))
         essential_categories.append(name)
         essential_total += net_spend
     essential_avg = (essential_total / Decimal(lookback_months)).quantize(Decimal("0.01"))
@@ -184,7 +184,7 @@ async def get_emergency_reserve(
     notes: List[str] = []
     if include_renda_fixa:
         notes.append(
-            "Renda Fixa foi incluída como elegível por hipótese; o Hub ainda não registra liquidez diária por ativo."
+            "Renda Fixa e Reserva de Emergência foram incluídas como elegíveis por hipótese; o Hub ainda não registra liquidez diária por ativo."
         )
         notes.append(
             "Cripto, ações, FIIs, fundos, previdência e ativos internacionais não entram na reserva."
@@ -372,7 +372,7 @@ def _summarize_month(rows) -> Tuple[Decimal, Decimal]:
         if tx.type == TransactionType.INCOME:
             income += amount
         elif tx.type == TransactionType.EXPENSE:
-            expenses += -amount
+            expenses += abs(amount)
     if expenses < 0:
         expenses = Decimal("0.00")
     return income, expenses
@@ -491,7 +491,7 @@ async def get_alerts(
         if tx.type != TransactionType.EXPENSE:
             continue
         cat_key = str(cid) if cid else "SEM_CATEGORIA"
-        spent_by_cat[cat_key] += -_to_decimal(tx.amount)
+        spent_by_cat[cat_key] += abs(_to_decimal(tx.amount))
         cat_names[cat_key] = cname or "Sem categoria"
     for cat_id_str, spent in spent_by_cat.items():
         if spent <= 0:
@@ -521,7 +521,7 @@ async def get_alerts(
             continue
         cat_key = str(cid) if cid else "SEM_CATEGORIA"
         d = tx.date.date() if isinstance(tx.date, datetime) else tx.date
-        prev_by_cat_month[cat_key][_month_key(d)] += -_to_decimal(tx.amount)
+        prev_by_cat_month[cat_key][_month_key(d)] += abs(_to_decimal(tx.amount))
         prev_cat_names[cat_key] = cname or "Sem categoria"
     for cat_key, spent in spent_by_cat.items():
         if spent <= 0 or cat_key not in prev_by_cat_month:
@@ -551,14 +551,14 @@ async def get_alerts(
         if tx.type != TransactionType.EXPENSE:
             continue
         d = tx.date.date() if isinstance(tx.date, datetime) else tx.date
-        prev_by_desc_month[_normalize_description(tx.description)][_month_key(d)] += -_to_decimal(tx.amount)
+        prev_by_desc_month[_normalize_description(tx.description)][_month_key(d)] += abs(_to_decimal(tx.amount))
     cur_by_desc = defaultdict(Decimal)
     cur_desc_label = {}
     for tx, _cid, _cname in cur_rows:
         if tx.type != TransactionType.EXPENSE:
             continue
         key = _normalize_description(tx.description)
-        cur_by_desc[key] += -_to_decimal(tx.amount)
+        cur_by_desc[key] += abs(_to_decimal(tx.amount))
         cur_desc_label[key] = tx.description.strip()
     for key, cur_total in cur_by_desc.items():
         months_present = [v for v in prev_by_desc_month.get(key, {}).values() if v > 0]
@@ -658,7 +658,7 @@ async def get_monthly_closing(
     for tx, cid, cname in rows:
         if tx.type != TransactionType.EXPENSE:
             continue
-        cat_totals[cname or "Sem categoria"] += -_to_decimal(tx.amount)
+        cat_totals[cname or "Sem categoria"] += abs(_to_decimal(tx.amount))
     top_cat = max(cat_totals.items(), key=lambda kv: kv[1]) if cat_totals else None
 
     # Patrimônio líquido: último snapshot até o fim do mês e o anterior ao início

@@ -178,3 +178,129 @@ async def list_sync_runs(
         "page": page,
         "page_size": page_size,
     }
+
+
+from pydantic import BaseModel
+from app.models.base import FinancialContext, UserRole
+
+
+class AccountPermissionUpsert(BaseModel):
+    """Payload de atualização explícita da permissão de um usuário sobre uma conta."""
+
+    user_id: uuid.UUID
+    account_id: uuid.UUID
+    can_view: bool
+    can_categorize: bool
+
+
+@router.get("/permissions")
+async def get_permissions_matrix(
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """
+    Retorna a matriz real de permissões (usuários ativos × contas ativas não ocultas),
+    exibindo tanto overrides gravados em `account_permissions` quanto o acesso efetivo.
+    """
+    users = (await db.execute(select(User).where(User.is_active.is_(True)).order_by(User.role.asc(), User.name.asc()))).scalars().all()
+    accounts = (
+        await db.execute(
+            select(Account)
+            .where(Account.is_active.is_(True), Account.is_hidden.is_(False))
+            .order_by(Account.owner_context.asc(), Account.name.asc())
+        )
+    ).scalars().all()
+    perms = (await db.execute(select(AccountPermission))).scalars().all()
+    perm_map = {(p.user_id, p.account_id): p for p in perms}
+
+    matrix_users = []
+    for u in users:
+        role_val = u.role.value if hasattr(u.role, "value") else str(u.role)
+        user_accounts = []
+        for acc in accounts:
+            acc_ctx = acc.owner_context.value if hasattr(acc.owner_context, "value") else str(acc.owner_context)
+            p = perm_map.get((u.id, acc.id))
+            if u.role == UserRole.ADMIN:
+                can_view, can_cat, is_override = True, True, False
+            elif p is not None:
+                can_view, can_cat, is_override = bool(p.can_view), bool(p.can_categorize), True
+            else:
+                # Regra padrão para MEMBER: HOUSEHOLD é visível/categorizável; demais contextos são bloqueados
+                is_hh = acc_ctx.upper() == FinancialContext.HOUSEHOLD.value
+                can_view, can_cat, is_override = is_hh, is_hh, False
+            user_accounts.append({
+                "account_id": str(acc.id),
+                "account_name": acc.name,
+                "owner_context": acc_ctx,
+                "can_view": can_view,
+                "can_categorize": can_cat,
+                "is_override": is_override,
+            })
+        matrix_users.append({
+            "user_id": str(u.id),
+            "name": u.name,
+            "email": u.email,
+            "role": role_val,
+            "accounts": user_accounts,
+        })
+
+    return {
+        "users": matrix_users,
+        "accounts": [
+            {
+                "id": str(a.id),
+                "name": a.name,
+                "owner_context": a.owner_context.value if hasattr(a.owner_context, "value") else str(a.owner_context),
+            }
+            for a in accounts
+        ],
+    }
+
+
+@router.put("/permissions", status_code=status.HTTP_200_OK)
+async def upsert_account_permission(
+    payload: AccountPermissionUpsert,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Cria ou atualiza permissão explícita `account_permissions` e registra em `audit_logs`."""
+    stmt = select(AccountPermission).where(
+        AccountPermission.user_id == payload.user_id,
+        AccountPermission.account_id == payload.account_id,
+    )
+    existing = (await db.execute(stmt)).scalar_one_or_none()
+    if existing:
+        existing.can_view = payload.can_view
+        existing.can_categorize = payload.can_categorize
+    else:
+        db.add(
+            AccountPermission(
+                id=uuid.uuid4(),
+                user_id=payload.user_id,
+                account_id=payload.account_id,
+                can_view=payload.can_view,
+                can_categorize=payload.can_categorize,
+            )
+        )
+
+    db.add(
+        AuditLog(
+            actor_user_id=admin.id,
+            action="PERMISSION_UPDATED",
+            entity_type="ACCOUNT_PERMISSION",
+            entity_id=f"{payload.user_id}:{payload.account_id}",
+            metadata_safe={
+                "user_id": str(payload.user_id),
+                "account_id": str(payload.account_id),
+                "can_view": payload.can_view,
+                "can_categorize": payload.can_categorize,
+            },
+        )
+    )
+    await db.commit()
+    return {
+        "user_id": str(payload.user_id),
+        "account_id": str(payload.account_id),
+        "can_view": payload.can_view,
+        "can_categorize": payload.can_categorize,
+    }

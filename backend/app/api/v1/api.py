@@ -10,14 +10,17 @@ from fastapi import APIRouter
 from app.api.v1 import (
     accounts,
     admin,
+    agenda,
     analysis,
     auth,
     bills,
+    budgets,
     cards,
     cashflow,
     categories,
     connections,
     dashboard,
+    goals,
     health,
     investments,
     transactions,
@@ -39,6 +42,9 @@ api_router.include_router(investments.router)
 api_router.include_router(wealth.router)
 api_router.include_router(analysis.router)
 api_router.include_router(categories.router)
+api_router.include_router(budgets.router)
+api_router.include_router(goals.router)
+api_router.include_router(agenda.router)
 api_router.include_router(cashflow.router)
 api_router.include_router(dashboard.router)
 api_router.include_router(webhooks.router)

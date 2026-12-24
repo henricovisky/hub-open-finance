@@ -199,3 +199,24 @@ class CategoryResponse(BaseModel):
         if self.type is None:
             self.type = "ESSENTIAL" if self.is_essential else "LIFESTYLE"
         return self
+
+
+class CategoryUpdate(BaseModel):
+    """Campos editáveis de uma categoria existente (o contexto não é alterado)."""
+
+    model_config = ConfigDict(extra="forbid")
+    name: Optional[str] = Field(default=None, min_length=1, max_length=100)
+    icon: Optional[str] = Field(default=None, max_length=50)
+    color: Optional[str] = Field(default=None, max_length=20)
+    parent_id: Optional[uuid.UUID] = None
+    budget_amount: Optional[Decimal] = None
+    budget_limit: Optional[Decimal] = None
+    is_essential: Optional[bool] = None
+    included_items: Optional[str] = Field(default=None, max_length=255)
+
+    @model_validator(mode="after")
+    def normalize_budget(self) -> "CategoryUpdate":
+        """Garante compatibilidade caso o cliente envie apenas o alias `budget_limit`."""
+        if self.budget_amount is None and self.budget_limit is not None:
+            self.budget_amount = self.budget_limit
+        return self
