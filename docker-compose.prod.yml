@@ -1,5 +1,5 @@
 # Compose de produção para o servidor Molotov (VPS Oracle).
-# Requer rede externa `infra-net` e variável `DATABASE_URL` definida no ambiente ou em `./backend/.env`.
+# Requer rede externa `infra-net` e `DATABASE_URL` definido em `./backend/.env`.
 services:
   api:
     build:
@@ -7,8 +7,6 @@ services:
       dockerfile: Dockerfile
     container_name: hub_financeiro_api
     restart: unless-stopped
-    environment:
-      - DATABASE_URL=${DATABASE_URL}
     env_file:
       - ./backend/.env
     ports:
