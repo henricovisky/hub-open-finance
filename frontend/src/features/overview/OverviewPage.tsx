@@ -12,12 +12,15 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api/client';
 import { DataStatusBadge } from '@/components/ui/DataStatusBadge';
 import { CategorySelector } from '@/components/ui/CategorySelector';
+import { InsightBanner } from '@/components/ui/InsightBanner';
+import { Modal } from '@/components/ui/Modal';
+import { usePermissions } from '@/lib/permissions';
 import {
   WeeklyDailyBars,
   WeeklyFourWeekTrend,
   MonthlyThreeMonthComparison,
 } from '@/components/charts/WeeklyPulseCharts';
-import { formatMoney, formatCompactMoney } from '@/lib/format';
+import { formatMoney, formatCompactMoney, maskCurrencyInText } from '@/lib/format';
 import { formatDate } from '@/lib/dates';
 import { useTheme } from '@/app/providers/ThemeProvider';
 import {
@@ -99,9 +102,23 @@ export function OverviewPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { hideValues } = useTheme();
+  const { isAdmin } = usePermissions();
 
   // Controla abertura do modal rápido de ocultar/exibir contas
   const [showAccountsModal, setShowAccountsModal] = useState(false);
+
+  // Alertas determinísticos do planejador financeiro (Fase 1)
+  const { data: alertsData } = useQuery<any>({
+    queryKey: ['analysis-alerts'],
+    queryFn: async () => {
+      try {
+        return await api.get<any>('/analysis/alerts');
+      } catch {
+        return null;
+      }
+    },
+  });
+  const activeAlerts: any[] = alertsData?.alerts || [];
 
   // Consulta de contas incluindo ocultas para o seletor rápido
   const { data: allAccounts = [], isLoading: isAccountsLoading } = useQuery<any[]>({
@@ -451,6 +468,31 @@ export function OverviewPage() {
         </div>
       )}
 
+      {/* Onboarding direto quando nenhuma conta foi conectada ainda */}
+      {!isAccountsLoading && allAccounts.length === 0 && isAdmin && (
+        <InsightBanner
+          severity="info"
+          title="Nenhuma conta conectada ainda"
+          message="Conecte sua primeira instituição financeira via Open Finance para acompanhar saldo, fluxo semanal e alertas automáticos."
+          actionLabel="Conectar primeira instituição"
+          onAction={() => navigate('/admin')}
+        />
+      )}
+
+      {/* Alertas acionáveis de anomalias, orçamentos e vencimentos (mascarados em modo privacidade) */}
+      {activeAlerts.length > 0 && (
+        <div className="space-y-2">
+          {activeAlerts.slice(0, 3).map((alert: any, idx: number) => (
+            <InsightBanner
+              key={`${alert.type}-${alert.reference || idx}`}
+              severity={alert.severity === 'alta' ? 'danger' : alert.severity === 'media' ? 'warning' : 'info'}
+              title={alert.title}
+              message={maskCurrencyInText(alert.detail, hideValues)}
+            />
+          ))}
+        </div>
+      )}
+
       {/* ================================================================= */}
       {/* ATO 1 — PULSO DA SEMANA (GASTOS DO DIA A DIA)                     */}
       {/* ================================================================= */}
@@ -471,7 +513,10 @@ export function OverviewPage() {
               <h2 className="text-base sm:text-lg font-bold text-text-primary leading-snug">
                 {isWeeklyLoading
                   ? 'Lendo seus gastos da semana...'
-                  : weeklyPulse?.story_headline || 'Acompanhamento semanal do seu dia a dia.'}
+                  : maskCurrencyInText(
+                      weeklyPulse?.story_headline || 'Acompanhamento semanal do seu dia a dia.',
+                      hideValues
+                    )}
               </h2>
             </div>
           </div>
@@ -1115,36 +1160,16 @@ export function OverviewPage() {
         )}
       </section>
 
-      {/* Modal de Gerenciamento de Contas e Visibilidade */}
-      {showAccountsModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fade-in"
-          onClick={() => setShowAccountsModal(false)}
-        >
-          <div
-            className="w-full max-w-lg bg-surface border border-border rounded-2xl p-5 shadow-elevated space-y-4 max-h-[85vh] flex flex-col"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between pb-2 border-b border-border">
-              <div className="space-y-0.5">
-                <h3 className="text-sm font-bold text-text-primary flex items-center gap-1.5">
-                  <SlidersHorizontal className="w-4 h-4 text-primary" />
-                  <span>Gerenciar Visibilidade de Contas</span>
-                </h3>
-                <p className="text-[11px] text-text-muted">
-                  Contas ocultas são desconsideradas no saldo livre, pulso semanal e relatórios.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowAccountsModal(false)}
-                className="p-1 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="overflow-y-auto space-y-2 max-h-[60vh] pr-1">
+      {/* Modal acessível de Gerenciamento de Contas e Visibilidade */}
+      <Modal
+        isOpen={showAccountsModal}
+        onClose={() => setShowAccountsModal(false)}
+        title="Gerenciar Visibilidade de Contas"
+        subtitle="Contas ocultas são desconsideradas no saldo livre, pulso semanal e relatórios."
+        icon={<SlidersHorizontal className="w-4 h-4 text-primary" />}
+        maxWidthClass="max-w-lg"
+      >
+        <div className="space-y-2 pr-1">
               {isAccountsLoading ? (
                 <div className="p-4 text-center text-xs text-text-muted">Carregando contas...</div>
               ) : allAccounts.length === 0 ? (
@@ -1219,10 +1244,8 @@ export function OverviewPage() {
                   );
                 })
               )}
-            </div>
-          </div>
         </div>
-      )}
+      </Modal>
     </div>
   );
 }

@@ -110,11 +110,11 @@ export function BottomNav() {
                     key={item.id}
                     to={preserveParams(item.path)}
                     onClick={() => setIsDrawerOpen(false)}
-                    className="flex items-center gap-2.5 p-3 rounded-xl bg-surface-2 border border-border text-xs font-medium text-text-primary hover:border-primary transition-colors"
+                    className="flex items-center gap-2 p-2.5 rounded-xl bg-surface-2 border border-border text-[11px] font-medium text-text-primary hover:border-primary transition-colors min-h-[46px]"
                   >
                     <Icon className="w-4 h-4 text-primary shrink-0" />
-                    <span className="truncate">{item.label}</span>
-                    {item.requireAdmin && <ShieldCheck className="w-3.5 h-3.5 ml-auto text-primary opacity-60" />}
+                    <span className="leading-tight">{item.label}</span>
+                    {item.requireAdmin && <ShieldCheck className="w-3.5 h-3.5 ml-auto text-primary opacity-60 shrink-0" />}
                   </NavLink>
                 );
               })}

@@ -1,5 +1,5 @@
 /**
- * @fileoverview Catálogo interno de componentes visuais (F2) para testes de UI.
+ * @fileoverview Catálogo interno de componentes visuais para testes de UI.
  * Reúne variações de badges, banners, filtros, KPIs, gráficos, timeline e calendário
  * com dados simulados para validação de design tokens e responsividade.
  */
@@ -92,7 +92,7 @@ export function DevComponentsCatalog() {
       {/* Cabeçalho do catálogo */}
       <div>
         <h1 className="text-xl sm:text-2xl font-bold text-text-primary tracking-tight">
-          Catálogo Interno de Componentes (F2)
+          Catálogo Interno de Componentes
         </h1>
         <p className="text-xs text-text-muted mt-1">
           Ambiente de validação visual de tokens, breakpoints, estados e gráficos modulares.

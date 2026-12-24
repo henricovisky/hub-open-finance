@@ -100,9 +100,15 @@ export function TopBar({ onOpenSearch }: TopBarProps) {
           {actionsNode}
         </div>
 
-        {/* Linha inferior: ContextSwitcher em linha fluida com scroll horizontal */}
-        <div className="w-full overflow-x-auto no-scrollbar pb-0.5">
-          <ContextSwitcher className="w-full overflow-x-auto flex-nowrap gap-2 pb-1 no-scrollbar justify-start" />
+        {/* Linha inferior: ContextSwitcher com indicador visual de scroll e seletor de mês no mobile */}
+        <div className="flex items-center gap-2 w-full">
+          <div className="relative flex-1 min-w-0">
+            <div className="w-full overflow-x-auto no-scrollbar pb-0.5 pr-4">
+              <ContextSwitcher className="w-max flex-nowrap gap-1" />
+            </div>
+            <div className="pointer-events-none absolute right-0 top-0 bottom-0 w-6 bg-gradient-to-l from-surface to-transparent" />
+          </div>
+          <PeriodPicker className="sm:hidden shrink-0" />
         </div>
       </div>
 

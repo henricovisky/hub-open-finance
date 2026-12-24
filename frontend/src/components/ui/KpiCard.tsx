@@ -20,6 +20,8 @@ interface KpiCardProps {
     isGood?: boolean; // Define se a variação deve ser destacada como positiva (verde) ou negativa (vermelho)
   };
   subtitle?: string;
+  /** 'money' (padrão) formata em BRL; 'text' exibe o texto já formatado sem conversão. */
+  valueFormat?: 'money' | 'text';
   isLoading?: boolean;
   className?: string;
 }
@@ -27,7 +29,7 @@ interface KpiCardProps {
 /**
  * Exibe um resumo numérico de alto destaque em algarismos tabulares com indicador opcional de tendência.
  */
-export function KpiCard({ title, value, icon, delta, subtitle, isLoading, className }: KpiCardProps) {
+export function KpiCard({ title, value, icon, delta, subtitle, valueFormat = 'money', isLoading, className }: KpiCardProps) {
   const { hideValues } = useTheme();
 
   // Renderiza placeholder animado enquanto a consulta estiver carregando
@@ -44,7 +46,10 @@ export function KpiCard({ title, value, icon, delta, subtitle, isLoading, classN
     );
   }
 
-  const formattedValue = formatMoney(value, hideValues);
+  const formattedValue =
+    valueFormat === 'text'
+      ? (hideValues ? '••••••' : (value ?? '—'))
+      : formatMoney(value, hideValues);
 
   return (
     <div

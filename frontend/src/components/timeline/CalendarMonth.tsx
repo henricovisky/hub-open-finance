@@ -14,7 +14,7 @@ export interface CalendarEvent {
   date: string; // YYYY-MM-DD
   title: string;
   amount: string | number;
-  type: 'BILL_DUE' | 'BILL_CLOSING' | 'RECURRING' | 'INSTALLMENT' | 'INCOME_EXPECTED';
+  type: 'BILL' | 'BILL_DUE' | 'BILL_CLOSING' | 'RECURRING' | 'INSTALLMENT' | 'INCOME_EXPECTED';
 }
 
 /** Props do componente CalendarMonth. */
@@ -122,7 +122,7 @@ export function CalendarMonth({ events, initialMonth, className }: CalendarMonth
           }
 
           const dayEvents = eventsByDate.get(cell.dateStr) || [];
-          const hasDue = dayEvents.some((e) => e.type === 'BILL_DUE');
+          const hasDue = dayEvents.some((e) => e.type === 'BILL_DUE' || e.type === 'BILL');
           const hasClosing = dayEvents.some((e) => e.type === 'BILL_CLOSING');
           const hasRecurring = dayEvents.some((e) => e.type === 'RECURRING');
           const isSelected = selectedDay === cell.dateStr;
@@ -176,7 +176,7 @@ export function CalendarMonth({ events, initialMonth, className }: CalendarMonth
                   className="p-2 rounded-lg bg-surface-2 border border-border flex items-center justify-between text-xs"
                 >
                   <div className="flex items-center gap-2">
-                    {ev.type === 'BILL_DUE' && <AlertCircle className="w-3.5 h-3.5 text-expense" />}
+                    {(ev.type === 'BILL_DUE' || ev.type === 'BILL') && <AlertCircle className="w-3.5 h-3.5 text-expense" />}
                     {ev.type === 'BILL_CLOSING' && <FileText className="w-3.5 h-3.5 text-warning" />}
                     {ev.type === 'RECURRING' && <CalendarCheck className="w-3.5 h-3.5 text-primary" />}
                     <span className="font-semibold text-text-primary">{ev.title}</span>

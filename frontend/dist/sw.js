@@ -1,7 +1,11 @@
-// Hub Financeiro Service Worker (PWA Shell Caching)
-// IMPORTANT: Sensitive financial endpoints (/api/*) are NEVER cached offline.
+/**
+ * @file sw.js
+ * @description Service Worker do PWA Hub Financeiro para cache exclusivo do shell estático.
+ * REGRA DE SEGURANÇA: endpoints financeiros sensíveis (/api/*, /auth/* e Pluggy) NUNCA são armazenados em cache offline.
+ */
 
 const CACHE_NAME = 'hub-financeiro-shell-v2';
+// Lista de recursos estáticos essenciais para inicialização do shell da aplicação
 const STATIC_SHELL_ASSETS = [
   '/',
   '/index.html',
@@ -11,6 +15,7 @@ const STATIC_SHELL_ASSETS = [
   '/apple-touch-icon.png'
 ];
 
+// Evento de instalação: pré-carrega o shell estático e ativa imediatamente o novo worker
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
@@ -19,6 +24,7 @@ self.addEventListener('install', (event) => {
   );
 });
 
+// Evento de ativação: remove caches antigos de versões anteriores do shell
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) => {
@@ -29,20 +35,21 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+// Interceptador de requisições: aplica política de segurança e estratégias de cache por tipo de recurso
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
-  // 1. SECURITY RULE: Never intercept or cache API or auth or Pluggy calls
+  // 1. REGRA DE SEGURANÇA: nunca interceptar ou fazer cache de chamadas à API, autenticação, Pluggy ou métodos não-GET
   if (
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/auth/') ||
     url.hostname.includes('pluggy.ai') ||
     event.request.method !== 'GET'
   ) {
-    return; // Pass through to network directly
+    return; // Segue diretamente para a rede
   }
 
-  // 2. Navigation fallback: SPA HTML
+  // 2. Fallback de navegação SPA: tenta rede primeiro e recorre ao index.html em caso de falha
   if (event.request.mode === 'navigate') {
     event.respondWith(
       fetch(event.request).catch(() => caches.match('/index.html'))
@@ -50,7 +57,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 3. Static assets: Cache-First with Network Fallback
+  // 3. Recursos estáticos: estratégia Cache-First com fallback para rede e atualização oportunista
   if (
     url.pathname.startsWith('/assets/') ||
     url.pathname.endsWith('.js') ||

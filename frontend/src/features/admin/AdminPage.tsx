@@ -4,7 +4,7 @@
  * por Item ID, sincronização e remoção de vínculos, classificação de contexto e
  * visibilidade das contas, matriz de permissões, timeline de auditoria e reset de dados.
  */
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api/client';
 import { Timeline, TimelineItem } from '@/components/timeline/Timeline';
@@ -120,19 +120,23 @@ export function AdminPage() {
     },
   });
 
-  // 3. Usuários para a Matriz de Permissões
-  const { data: users = [] } = useQuery({
-    queryKey: ['admin-users'],
-    queryFn: async () => {
-      try {
-        const res = await api.get<any>('/admin/users');
-        return res.data || res || [];
-      } catch {
-        return [
-          { id: '1', name: 'Henrico (Admin)', email: 'admin@exemplo.com', role: 'ADMIN' },
-          { id: '2', name: 'Membro Família', email: 'membro@exemplo.com', role: 'MEMBER' },
-        ];
-      }
+  // 3. Matriz real de permissões (GET /admin/permissions)
+  const { data: permissionsData, isLoading: isPermissionsLoading } = useQuery<any>({
+    queryKey: ['admin-permissions'],
+    queryFn: async () => api.get<any>('/admin/permissions'),
+  });
+
+  // Mutação para salvar override explícito em account_permissions
+  const updatePermissionMutation = useMutation({
+    mutationFn: async (payload: {
+      user_id: string;
+      account_id: string;
+      can_view: boolean;
+      can_categorize: boolean;
+    }) => api.put('/admin/permissions', payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-permissions'] });
+      queryClient.invalidateQueries({ queryKey: ['accounts'] });
     },
   });
 
@@ -258,6 +262,19 @@ export function AdminPage() {
       setResetStatus(`Erro ao limpar base: ${err.message || 'Falha na requisição'}`);
     },
   });
+
+  // Permite fechar o modal de reset pressionando Escape
+  useEffect(() => {
+    if (!isResetModalOpen) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !resetMutation.isPending) {
+        setIsResetModalOpen(false);
+        setResetConfirmText('');
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [isResetModalOpen, resetMutation.isPending]);
 
   /**
    * 8. Carrega o script do Pluggy Connect Widget v2 sob demanda e inicia o fluxo OAuth/bancário.
@@ -712,52 +729,103 @@ export function AdminPage() {
         )}
       </div>
 
-      {/* 3. Matriz de Permissões Conta x Usuário */}
+      {/* 3. Matriz de Permissões Conta x Usuário (ligada a account_permissions) */}
       <div className="bg-card border border-border rounded-card p-4 sm:p-5 shadow-card space-y-3">
         <div className="flex items-center justify-between pb-2 border-b border-border">
           <div>
             <h2 className="text-sm font-bold text-text-primary">Matriz de Permissões de Acesso</h2>
             <p className="text-[11px] text-text-muted">
-              Controle de visibilidade por perfil (Administrador vs Membro da Família)
+              Contas <strong>Casa</strong> são visíveis por padrão para membros da família. Desmarque para revogar ou marque para liberar outra conta.
             </p>
           </div>
-          <Lock className="w-4 h-4 text-text-muted" />
+          <Lock className="w-4 h-4 text-text-muted shrink-0" />
         </div>
 
-        <div className="w-full overflow-x-auto -mx-2 px-2">
-          <table className="w-full min-w-[540px] text-xs text-left">
-            <thead className="text-text-muted border-b border-border">
-              <tr>
-                <th className="py-2">Usuário</th>
-                <th className="py-2">Papel</th>
-                <th className="py-2">Acesso Pessoal</th>
-                <th className="py-2">Acesso Casa</th>
-                <th className="py-2">Consolidado</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border/60">
-              {users.map((u: any) => (
-                <tr key={u.id} className="py-2">
-                  <td className="py-2.5 font-medium text-text-primary">{u.name}</td>
-                  <td className="py-2.5">
-                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-surface-2 text-text-secondary">
-                      {u.role}
-                    </span>
-                  </td>
-                  <td className="py-2.5 text-income font-semibold">Liberado</td>
-                  <td className="py-2.5 text-income font-semibold">Liberado</td>
-                  <td className="py-2.5">
-                    {u.role === 'ADMIN' ? (
-                      <span className="text-income font-semibold">Liberado</span>
-                    ) : (
-                      <span className="text-text-muted">Bloqueado</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        {isPermissionsLoading ? (
+          <div className="py-4 text-center text-xs text-text-muted">Carregando permissões...</div>
+        ) : !permissionsData?.users?.length ? (
+          <div className="py-4 text-center text-xs text-text-muted">Nenhum usuário ativo encontrado.</div>
+        ) : (
+          <div className="space-y-4">
+            {permissionsData.users.map((u: any) => (
+              <div key={u.user_id} className="rounded-xl border border-border bg-surface p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <span className="text-xs font-bold text-text-primary">{u.name}</span>
+                    <span className="text-[11px] text-text-muted ml-2">{u.email}</span>
+                  </div>
+                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-surface-2 text-text-secondary">
+                    {u.role}
+                  </span>
+                </div>
+
+                {u.role === 'ADMIN' ? (
+                  <p className="text-[11px] text-income font-medium">
+                    Acesso total irrestrito a todas as contas e contextos.
+                  </p>
+                ) : u.accounts.length === 0 ? (
+                  <p className="text-[11px] text-text-muted">Nenhuma conta ativa para configurar.</p>
+                ) : (
+                  <div className="w-full overflow-x-auto">
+                    <table className="w-full min-w-[420px] text-xs text-left">
+                      <thead className="text-text-muted border-b border-border/70">
+                        <tr>
+                          <th className="py-1.5">Conta</th>
+                          <th className="py-1.5">Contexto</th>
+                          <th className="py-1.5 text-center">Visualizar</th>
+                          <th className="py-1.5 text-center">Categorizar</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border/50">
+                        {u.accounts.map((acc: any) => (
+                          <tr key={acc.account_id}>
+                            <td className="py-2 font-medium text-text-primary">{acc.account_name}</td>
+                            <td className="py-2 text-[11px] text-text-muted">{acc.owner_context}</td>
+                            <td className="py-2 text-center">
+                              <input
+                                type="checkbox"
+                                checked={acc.can_view}
+                                disabled={updatePermissionMutation.isPending}
+                                aria-label={`Permitir ${u.name} visualizar ${acc.account_name}`}
+                                onChange={(e) => {
+                                  const nextView = e.target.checked;
+                                  updatePermissionMutation.mutate({
+                                    user_id: u.user_id,
+                                    account_id: acc.account_id,
+                                    can_view: nextView,
+                                    can_categorize: nextView ? acc.can_categorize : false,
+                                  });
+                                }}
+                                className="rounded text-primary focus:ring-0"
+                              />
+                            </td>
+                            <td className="py-2 text-center">
+                              <input
+                                type="checkbox"
+                                checked={acc.can_categorize}
+                                disabled={!acc.can_view || updatePermissionMutation.isPending}
+                                aria-label={`Permitir ${u.name} categorizar ${acc.account_name}`}
+                                onChange={(e) =>
+                                  updatePermissionMutation.mutate({
+                                    user_id: u.user_id,
+                                    account_id: acc.account_id,
+                                    can_view: acc.can_view,
+                                    can_categorize: e.target.checked,
+                                  })
+                                }
+                                className="rounded text-primary focus:ring-0"
+                              />
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Banner de Estado da Limpeza */}
@@ -779,9 +847,9 @@ export function AdminPage() {
         </div>
       )}
 
-      {/* 4. Timeline de Auditoria Técnica (T-06) */}
+      {/* 4. Timeline de Auditoria Técnica */}
       <div className="bg-card border border-border rounded-card p-4 sm:p-5 shadow-card space-y-3">
-        <h2 className="text-sm font-bold text-text-primary">Histórico de Eventos & Sincronização (T-06)</h2>
+        <h2 className="text-sm font-bold text-text-primary">Histórico de Eventos & Sincronização</h2>
         {auditEvents.length === 0 ? (
           <div className="py-6 text-center text-xs text-text-muted">
             Nenhum evento de sincronização registrado ainda.
@@ -815,8 +883,22 @@ export function AdminPage() {
 
       {/* Modal de Confirmação de Limpeza com Trava de Segurança */}
       {isResetModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in">
-          <div className="bg-card border border-border rounded-2xl p-5 sm:p-6 max-w-md w-full shadow-elevated space-y-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in"
+          onClick={() => {
+            if (!resetMutation.isPending) {
+              setIsResetModalOpen(false);
+              setResetConfirmText('');
+            }
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Confirmar Limpeza Total"
+            className="bg-card border border-border rounded-2xl p-5 sm:p-6 max-w-md w-full shadow-elevated space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center gap-2.5 text-danger">
               <div className="p-2 bg-danger-bg rounded-xl">
                 <Trash2 className="w-5 h-5 text-danger" />

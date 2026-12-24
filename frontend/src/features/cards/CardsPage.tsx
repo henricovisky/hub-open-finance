@@ -67,9 +67,13 @@ export function CardsPage() {
     },
   });
 
-  // Cálculos numéricos para exibição da barra de utilização do limite
-  const limitUsedNum = parseFloat(currentCard?.current_balance || '0');
-  const limitTotalNum = parseFloat(currentCard?.credit_limit || '0');
+  // Cálculos numéricos para exibição da barra de utilização do limite (sempre em valor absoluto)
+  const limitUsedNum = Math.abs(parseFloat(currentCard?.current_balance || '0') || 0);
+  const limitTotalNum = Math.abs(parseFloat(currentCard?.credit_limit || '0') || 0);
+  const availableLimitNum =
+    currentCard?.available_limit != null && currentCard?.available_limit !== ''
+      ? Math.max(0, parseFloat(currentCard.available_limit))
+      : Math.max(0, limitTotalNum - limitUsedNum);
   const limitPercent = limitTotalNum > 0 ? (limitUsedNum / limitTotalNum) * 100 : 0;
 
   return (
@@ -95,14 +99,20 @@ export function CardsPage() {
             {cards.map((card: any) => {
               const isSelected = card.id === currentCard?.id;
               const cardLastFour = card.last_four_digits || (card.name?.toLowerCase().includes('rico') ? 'Visa' : 'Master');
+              const cardBillAbs = Math.abs(parseFloat(card.current_balance || '0') || 0);
               return (
                 <div
                   key={card.id}
                   onClick={() => setSelectedCardId(card.id)}
+                  style={
+                    isSelected
+                      ? { background: 'linear-gradient(135deg, var(--color-primary), var(--color-primary-active))' }
+                      : undefined
+                  }
                   className={clsx(
                     'cursor-pointer p-4 sm:p-5 rounded-2xl border transition-all relative overflow-hidden select-none',
                     isSelected
-                      ? 'bg-gradient-to-br from-primary/95 to-primary text-white border-primary shadow-elevated'
+                      ? 'text-white border-primary shadow-elevated'
                       : 'bg-card border-border hover:border-primary/50 text-text-primary shadow-card'
                   )}
                 >
@@ -113,10 +123,15 @@ export function CardsPage() {
                   <div className="text-lg sm:text-xl font-bold tabular-nums tracking-wider mb-3">
                     •••• •••• •••• {cardLastFour}
                   </div>
-                  <div className="flex items-center justify-between text-xs opacity-90 pt-2 border-t border-white/20">
+                  <div
+                    className={clsx(
+                      'flex items-center justify-between text-xs opacity-90 pt-2 border-t',
+                      isSelected ? 'border-white/25' : 'border-border'
+                    )}
+                  >
                     <span>Fatura Aberta:</span>
                     <span className="font-bold tabular-nums">
-                      {formatMoney(card.current_balance, hideValues)}
+                      {formatMoney(cardBillAbs, hideValues)}
                     </span>
                   </div>
                 </div>
@@ -131,18 +146,19 @@ export function CardsPage() {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
                 <KpiCard
                   title="Fatura Atual Aberta"
-                  value={currentCard.current_balance || '0.00'}
+                  value={limitUsedNum}
                   icon={<CreditCard className="w-4 h-4 text-primary" />}
                   subtitle={`Fechamento estimado: Dia ${currentCard.closing_day || '—'}`}
                 />
                 <KpiCard
-                  title="Limite do Cartão"
-                  value={currentCard.credit_limit ? currentCard.available_limit || (limitTotalNum - limitUsedNum) : currentCard.current_balance || '0.00'}
+                  title="Limite Disponível"
+                  value={limitTotalNum > 0 ? availableLimitNum : limitUsedNum}
                   icon={<ShieldCheck className="w-4 h-4 text-income" />}
-                  subtitle={currentCard.credit_limit ? `Limite total: ${formatMoney(currentCard.credit_limit, hideValues)}` : 'Limite total gerido pelo banco emissor'}
+                  subtitle={limitTotalNum > 0 ? `Limite total: ${formatMoney(limitTotalNum, hideValues)}` : 'Limite total gerido pelo banco emissor'}
                 />
                 <KpiCard
                   title="Vencimento da Fatura"
+                  valueFormat="text"
                   value={currentCard.due_day ? `Dia ${currentCard.due_day}` : '—'}
                   icon={<Calendar className="w-4 h-4 text-warning" />}
                   subtitle="Data de liquidação da fatura mensal"
@@ -173,7 +189,7 @@ export function CardsPage() {
 
                 <div className="flex justify-between text-[11px] text-text-muted">
                   <span>Fatura Atual: {formatMoney(limitUsedNum, hideValues)}</span>
-                  <span>{limitTotalNum > 0 ? `Disponível: ${formatMoney(currentCard.available_limit || (limitTotalNum - limitUsedNum), hideValues)}` : `Status: Ativo`}</span>
+                  <span>{limitTotalNum > 0 ? `Disponível: ${formatMoney(availableLimitNum, hideValues)}` : `Status: Ativo`}</span>
                 </div>
               </div>
 

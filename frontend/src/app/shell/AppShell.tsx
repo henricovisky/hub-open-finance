@@ -10,6 +10,7 @@ import { TopBar } from './TopBar';
 import { BottomNav } from './BottomNav';
 import { GlobalSearchModal } from './GlobalSearchModal';
 import { useAuth } from '@/app/providers/AuthProvider';
+import { api } from '@/lib/api/client';
 import { Lock, KeyRound } from 'lucide-react';
 
 /**
@@ -21,6 +22,7 @@ export function AppShell() {
   const { isLocked, unlock, user } = useAuth();
   const [unlockPassword, setUnlockPassword] = useState('');
   const [unlockError, setUnlockError] = useState('');
+  const [isUnlocking, setIsUnlocking] = useState(false);
 
   // Escuta evento customizado disparado pelo atalho global Ctrl/Cmd+K para abrir a busca rápida
   useEffect(() => {
@@ -29,17 +31,25 @@ export function AppShell() {
     return () => window.removeEventListener('open:search', handleCustomSearch);
   }, []);
 
-  /** Valida preenchimento do campo e libera a tela de bloqueio local. */
-  const handleUnlock = (e: React.FormEvent) => {
+  /** Valida a senha do usuário no backend antes de liberar a tela de bloqueio por inatividade. */
+  const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!unlockPassword) {
       setUnlockError('Digite sua senha para desbloquear');
       return;
     }
-    // Para simplificar o desbloqueio local da tela, destrava a sessão ativa
-    unlock();
-    setUnlockPassword('');
+    setIsUnlocking(true);
     setUnlockError('');
+    try {
+      await api.post('/auth/verify-password', { password: unlockPassword });
+      unlock();
+      setUnlockPassword('');
+      setUnlockError('');
+    } catch (err: any) {
+      setUnlockError(err?.message || 'Senha incorreta. Tente novamente.');
+    } finally {
+      setIsUnlocking(false);
+    }
   };
 
   if (isLocked) {
@@ -67,10 +77,11 @@ export function AppShell() {
             {unlockError && <p className="text-[11px] text-danger">{unlockError}</p>}
             <button
               type="submit"
-              className="w-full flex items-center justify-center gap-1.5 py-2 px-4 rounded-xl bg-primary text-white text-xs font-semibold hover:bg-primary-hover transition-colors shadow-subtle"
+              disabled={isUnlocking}
+              className="w-full flex items-center justify-center gap-1.5 py-2 px-4 rounded-xl bg-primary text-white text-xs font-semibold hover:bg-primary-hover transition-colors shadow-subtle disabled:opacity-50"
             >
               <KeyRound className="w-3.5 h-3.5" />
-              Desbloquear Tela
+              {isUnlocking ? 'Verificando...' : 'Desbloquear Tela'}
             </button>
           </form>
         </div>

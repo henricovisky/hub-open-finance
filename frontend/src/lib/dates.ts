@@ -71,7 +71,14 @@ export function formatDate(
   formatStyle: 'short' | 'medium' | 'long' | string = 'short'
 ): string {
   if (!dateInput) return '-';
-  const d = typeof dateInput === 'string' ? new Date(dateInput) : dateInput;
+  // Evita deslocamento de -1 dia em fuso negativo (UTC-3) ao interpretar strings puras YYYY-MM-DD
+  let d: Date;
+  if (typeof dateInput === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateInput)) {
+    const [y, m, dayNum] = dateInput.split('-').map(Number);
+    d = new Date(y, m - 1, dayNum);
+  } else {
+    d = typeof dateInput === 'string' ? new Date(dateInput) : dateInput;
+  }
   if (isNaN(d.getTime())) return '-';
 
   const day = String(d.getDate()).padStart(2, '0');

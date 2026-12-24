@@ -2,9 +2,8 @@
  * @file DetailPanel.tsx
  * @description Painel lateral deslizante (drawer) reutilizável para inspeção e edição detalhada de registros.
  */
-import React from 'react';
+import React, { useEffect } from 'react';
 import { X } from 'lucide-react';
-import clsx from 'clsx';
 
 /** Props do painel lateral deslizante. */
 interface DetailPanelProps {
@@ -17,9 +16,19 @@ interface DetailPanelProps {
 }
 
 /**
- * Renderiza um slide-over à direita da tela com backdrop escuro, cabeçalho, corpo rolável e rodapé opcional de ações.
+ * Renderiza um slide-over acessível à direita da tela com backdrop escuro, fechamento via Escape,
+ * cabeçalho, corpo rolável e rodapé opcional de ações.
  */
 export function DetailPanel({ isOpen, onClose, title, subtitle, children, actions }: DetailPanelProps) {
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   return (
@@ -31,7 +40,12 @@ export function DetailPanel({ isOpen, onClose, title, subtitle, children, action
       />
 
       {/* Slide-over panel */}
-      <div className="relative w-full max-w-md bg-surface border-l border-border h-full flex flex-col shadow-elevated animate-in slide-in-from-right duration-200">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className="relative w-full max-w-md bg-surface border-l border-border h-full flex flex-col shadow-elevated animate-in slide-in-from-right duration-200"
+      >
         {/* Panel Header */}
         <div className="p-4 sm:p-5 border-b border-border flex items-center justify-between">
           <div>

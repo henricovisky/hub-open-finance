@@ -39,6 +39,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
   const [isLocked, setIsLocked] = useState(false);
   const lastActivityRef = useRef<number>(Date.now());
+  // Evita chamada duplicada a /auth/me durante dupla montagem em React StrictMode
+  const didBootstrapRef = useRef<boolean>(false);
 
   // Consulta os dados do usuário autenticado na inicialização ou após login sem payload de usuário
   const fetchCurrentUser = useCallback(async () => {
@@ -57,7 +59,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // Carrega a sessão ao montar e reage ao evento global de token expirado (HTTP 401)
   useEffect(() => {
-    fetchCurrentUser();
+    if (!didBootstrapRef.current) {
+      didBootstrapRef.current = true;
+      fetchCurrentUser();
+    }
 
     const handleExpired = () => {
       setUser(null);

@@ -3,7 +3,7 @@
  * Suporta visualização em tabela ou Timeline (T-01), filtros por tipo, categoria e
  * busca textual, categorização inline, ações em lote e painel lateral de detalhes.
  */
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api/client';
@@ -44,13 +44,21 @@ export function TransactionsPage() {
   const [viewMode, setViewMode] = useState<'list' | 'timeline'>('list');
   const [filterType, setFilterType] = useState('ALL');
   const [categoryFilter, setCategoryFilter] = useState('ALL');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(() => searchParams.get('search') || '');
   const [selectedTx, setSelectedTx] = useState<any | null>(null);
   const [batchSelectedIds, setBatchSelectedIds] = useState<string[]>([]);
   const [batchCategory, setBatchCategory] = useState('');
   const [applySimilarDetail, setApplySimilarDetail] = useState(true);
 
   const context = searchParams.get('context') || 'HOUSEHOLD';
+
+  // Sincroniza o filtro textual quando o usuário chega via Busca Global (Ctrl+K)
+  useEffect(() => {
+    const paramSearch = searchParams.get('search');
+    if (paramSearch !== null) {
+      setSearchQuery(paramSearch);
+    }
+  }, [searchParams]);
 
   // Busca lista de transações conforme contexto, tipo, categoria e termo pesquisado
   const { data: txData, isLoading } = useQuery({
@@ -275,8 +283,73 @@ export function TransactionsPage() {
           ) : transactions.length === 0 ? (
             <div className="p-8 text-center text-xs text-text-muted">Nenhuma transação encontrada.</div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left">
+            <>
+              {/* Mobile (< 640px): cards empilhados sem corte horizontal */}
+              <div className="sm:hidden divide-y divide-border/70">
+                {transactions.map((tx: any) => {
+                  const isSelected = batchSelectedIds.includes(tx.id);
+                  const isExpense = tx.type === 'EXPENSE';
+                  return (
+                    <div
+                      key={tx.id}
+                      onClick={() => setSelectedTx(tx)}
+                      className={clsx(
+                        'p-3.5 space-y-2 cursor-pointer transition-colors hover:bg-surface-2',
+                        isSelected && 'bg-primary-light/50'
+                      )}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleSelectOne(tx.id);
+                            }}
+                            aria-label={`Selecionar ${tx.description}`}
+                            className="mt-0.5 shrink-0"
+                          >
+                            {isSelected ? (
+                              <CheckSquare className="w-4 h-4 text-primary" />
+                            ) : (
+                              <Square className="w-4 h-4 text-text-muted" />
+                            )}
+                          </button>
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-text-primary leading-snug break-words">
+                              {tx.description}
+                            </p>
+                            <p className="text-[11px] text-text-muted mt-0.5">
+                              {formatDate(tx.date, 'short')} · {tx.account?.name || 'Conta'}
+                            </p>
+                          </div>
+                        </div>
+                        <span
+                          className={clsx(
+                            'text-xs font-bold tabular-nums whitespace-nowrap shrink-0',
+                            isExpense ? 'text-text-primary' : 'text-income'
+                          )}
+                        >
+                          {!isExpense && '+'}
+                          {formatMoney(tx.amount, hideValues)}
+                        </span>
+                      </div>
+                      <div className="pl-6" onClick={(e) => e.stopPropagation()}>
+                        <CategorySelector
+                          transactionId={tx.id}
+                          currentCategoryId={tx.category_id}
+                          currentCategoryName={tx.category?.name || tx.provider_category || 'Sem categoria'}
+                          transactionDescription={tx.description}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Desktop / Tablet (>= 640px): tabela completa */}
+              <div className="hidden sm:block overflow-x-auto">
+                <table className="w-full text-xs text-left">
                 <thead className="bg-surface-2 border-b border-border text-text-muted">
                   <tr>
                     <th className="py-2.5 px-3 w-8">
@@ -357,7 +430,8 @@ export function TransactionsPage() {
                   })}
                 </tbody>
               </table>
-            </div>
+              </div>
+            </>
           )}
         </div>
       ) : (

@@ -65,12 +65,12 @@ export function CashflowPage() {
   const totals = seriesData?.data?.totals || { income: '0.00', expenses: '0.00', net: '0.00' };
   const points = seriesData?.data?.points || [];
 
-  // Monta opções de chips para filtragem por conta na FilterBar
+  // Monta opções de chips para filtragem por conta na FilterBar (omite parênteses vazios)
   const filterOptions = [
     { id: 'all', label: 'Todas as Contas' },
     ...accounts.map((acc: any) => ({
       id: acc.id,
-      label: `${acc.name || 'Conta'} (${acc.institution_name || ''})`,
+      label: acc.institution_name ? `${acc.name || 'Conta'} (${acc.institution_name})` : (acc.name || 'Conta'),
     })),
   ];
 
@@ -162,10 +162,10 @@ export function CashflowPage() {
                 {points.map((pt: any) => (
                   <tr key={pt.date} className="border-b border-border/50 tabular-nums">
                     <td className="py-2.5 font-medium">{pt.date}</td>
-                    <td className="py-2.5 text-right text-income">R$ {pt.income}</td>
-                    <td className="py-2.5 text-right text-expense">R$ {pt.expenses}</td>
-                    <td className="py-2.5 text-right font-semibold">R$ {pt.net}</td>
-                    <td className="py-2.5 text-right text-text-muted">R$ {pt.cumulative_net || pt.net}</td>
+                    <td className="py-2.5 text-right text-income">{formatMoney(pt.income, hideValues)}</td>
+                    <td className="py-2.5 text-right text-expense">{formatMoney(pt.expenses, hideValues)}</td>
+                    <td className="py-2.5 text-right font-semibold">{formatMoney(pt.net, hideValues)}</td>
+                    <td className="py-2.5 text-right text-text-muted">{formatMoney(pt.cumulative_net || pt.net, hideValues)}</td>
                   </tr>
                 ))}
               </tbody>

@@ -16,6 +16,7 @@ import { GoalsPage } from '@/features/goals/GoalsPage';
 import { AgendaPage } from '@/features/agenda/AgendaPage';
 import { PortfolioPage } from '@/features/portfolio/PortfolioPage';
 import { AdminPage } from '@/features/admin/AdminPage';
+import { PermissionGate } from '@/components/ui/PermissionGate';
 import { useAuth } from '@/app/providers/AuthProvider';
 
 /**
@@ -67,8 +68,15 @@ export function AppRouter() {
         <Route path="metas" element={<GoalsPage />} />
         <Route path="agenda" element={<AgendaPage />} />
         <Route path="patrimonio" element={<PortfolioPage />} />
-        <Route path="admin" element={<AdminPage />} />
-        <Route path="_dev/components" element={<DevComponentsCatalog />} />
+        <Route
+          path="admin"
+          element={
+            <PermissionGate requireAdmin>
+              <AdminPage />
+            </PermissionGate>
+          }
+        />
+        {import.meta.env.DEV && <Route path="_dev/components" element={<DevComponentsCatalog />} />}
       </Route>
 
       <Route path="*" element={<Navigate to="/" replace />} />

@@ -63,3 +63,16 @@ export function formatPP(value: number | string | null | undefined): string {
   if (isNaN(num)) return '0,0 p.p.';
   return `${num > 0 ? '+' : ''}${num.toFixed(1).replace('.', ',')} p.p.`;
 }
+
+/**
+ * Mascara ocorrências de valores monetários em texto livre (ex.: headlines, alertas, resumo Telegram)
+ * quando o modo privacidade (`hideValues`) estiver ativo.
+ */
+export function maskCurrencyInText(
+  text: string | null | undefined,
+  hideValues: boolean = false
+): string {
+  if (!text) return '';
+  if (!hideValues) return text;
+  return text.replace(/R\$\s?-?[\d.,]+/g, 'R$ •••••');
+}

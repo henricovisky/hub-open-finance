@@ -3,7 +3,7 @@
  * Compara o gasto atual por categoria contra a média histórica de 3 meses,
  * oferece filtro de quantidade no gráfico e modal para criação de novas categorias.
  */
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api/client';
@@ -11,7 +11,7 @@ import { ChartCard } from '@/components/ui/ChartCard';
 import { CategoryBars } from '@/components/charts/CategoryBars';
 import { formatMoney } from '@/lib/format';
 import { useTheme } from '@/app/providers/ThemeProvider';
-import { ArrowUpRight, ArrowDownRight, Tag, Plus, Sparkles, X } from 'lucide-react';
+import { ArrowUpRight, ArrowDownRight, Tag, Plus, Sparkles, X, Pencil, Trash2 } from 'lucide-react';
 import clsx from 'clsx';
 
 /**
@@ -33,6 +33,12 @@ export function CategoriesPage() {
   const [budgetLimit, setBudgetLimit] = useState('');
   const [isEssential, setIsEssential] = useState(true);
 
+  // Estado controlado para edição/exclusão de categoria existente
+  const [editing, setEditing] = useState<any | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editBudget, setEditBudget] = useState('');
+  const [editEssential, setEditEssential] = useState(true);
+
   // Busca o resumo de gastos por categoria e média dos últimos 3 meses
   const { data: categories = [], isLoading, isError, error } = useQuery({
     queryKey: ['categories-full', context, period],
@@ -42,11 +48,75 @@ export function CategoriesPage() {
     },
   });
 
-  // Mutação para cadastrar uma nova categoria e invalidar caches relacionados
+  // Lista entidades completas de categoria para preencher o modal de edição com dados atuais
+  const { data: allCategories = [] } = useQuery({
+    queryKey: ['categories-entities', context],
+    queryFn: async () => {
+      const res = await api.get<any>('/categories', { context });
+      return Array.isArray(res) ? res : (res?.data || []);
+    },
+  });
+
+  /** Abre o modal de edição preenchendo os campos com os dados mais recentes da categoria. */
+  const openEdit = (cat: any) => {
+    const full = allCategories.find((c: any) => c.id === cat.id) || cat;
+    setEditing(full);
+    setEditName(full.name || '');
+    setEditBudget(full.budget_amount != null ? String(full.budget_amount) : '');
+    setEditEssential(full.is_essential ?? true);
+  };
+
+  // Mutação para atualizar nome, orçamento e essencialidade de uma categoria existente
+  const updateCategoryMutation = useMutation({
+    mutationFn: async () => {
+      return api.patch(`/categories/${editing.id}`, {
+        name: editName.trim(),
+        budget_amount: editBudget ? parseFloat(editBudget) : 0,
+        is_essential: editEssential,
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['categories-full'] });
+      queryClient.invalidateQueries({ queryKey: ['categories-entities'] });
+      queryClient.invalidateQueries({ queryKey: ['categories-summary'] });
+      queryClient.invalidateQueries({ queryKey: ['categories-list'] });
+      queryClient.invalidateQueries({ queryKey: ['overview'] });
+      setEditing(null);
+    },
+  });
+
+  // Mutação para excluir a categoria selecionada (transações vinculadas ficam sem categoria)
+  const deleteCategoryMutation = useMutation({
+    mutationFn: async () => api.delete(`/categories/${editing.id}`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['categories-full'] });
+      queryClient.invalidateQueries({ queryKey: ['categories-entities'] });
+      queryClient.invalidateQueries({ queryKey: ['categories-summary'] });
+      queryClient.invalidateQueries({ queryKey: ['categories-list'] });
+      queryClient.invalidateQueries({ queryKey: ['overview'] });
+      setEditing(null);
+    },
+  });
+
+  // Permite fechar os modais de criação/edição com a tecla Escape
+  useEffect(() => {
+    if (!editing && !isCreateOpen) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setEditing(null);
+        setIsCreateOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [editing, isCreateOpen]);
+
+  // Mutação para cadastrar uma nova categoria no contexto ativo e invalidar caches relacionados
   const createCategoryMutation = useMutation({
     mutationFn: async () => {
       return api.post('/categories', {
         name: name.trim(),
+        context: context === 'CONSOLIDATED' ? 'HOUSEHOLD' : context,
         budget_limit: budgetLimit ? parseFloat(budgetLimit) : 0,
         is_essential: isEssential,
       });
@@ -144,9 +214,9 @@ export function CategoriesPage() {
         </div>
       )}
 
-      {/* Gráfico G-05 de Barras com Média Ampliado e Nítido */}
+      {/* Gráfico de Barras com Média */}
       <ChartCard
-        title="Gastos vs Média Histórica de 3 Meses (G-05)"
+        title="Gastos vs Média Histórica de 3 Meses"
         subtitle="Identifique desvios de consumo em relação ao histórico habitual dos últimos 90 dias"
         isLoading={isLoading}
         tableAlternative={
@@ -234,8 +304,19 @@ export function CategoriesPage() {
                             Acima do habitual
                           </span>
                         )}
+                        <button
+                          type="button"
+                          onClick={() => openEdit(cat)}
+                          title="Editar categoria"
+                          aria-label={`Editar categoria ${cat.name}`}
+                          className="p-1 rounded-md text-text-muted hover:text-primary hover:bg-surface-2 transition-colors shrink-0"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
                       </div>
-                      <span className="text-[11px] text-text-muted truncate block">Classificação Pluggy</span>
+                      <span className="text-[11px] text-text-muted truncate block">
+                        {cat.included_items || (cat.is_essential ? 'Despesa essencial' : 'Estilo de vida')}
+                      </span>
                     </div>
                   </div>
 
@@ -283,9 +364,130 @@ export function CategoriesPage() {
           </div>
         )}
       </div>
+      {/* Modal de Edição e Exclusão de Categoria */}
+      {editing && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fade-in"
+          onClick={() => setEditing(null)}
+        >
+          <div
+            className="w-full max-w-sm bg-surface border border-border rounded-2xl p-5 shadow-elevated space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-2 border-b border-border">
+              <h3 className="text-sm font-bold text-text-primary flex items-center gap-1.5">
+                <Pencil className="w-4 h-4 text-primary" />
+                <span>Editar Categoria</span>
+              </h3>
+              <button
+                type="button"
+                aria-label="Fechar"
+                onClick={() => setEditing(null)}
+                className="p-1 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block text-text-secondary font-semibold mb-1">Nome da Categoria</label>
+                <input
+                  type="text"
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  className="w-full bg-surface-2 border border-border rounded-xl px-3 py-2 text-text-primary focus:outline-hidden focus:border-primary"
+                  autoFocus
+                />
+              </div>
+
+              <div>
+                <label className="block text-text-secondary font-semibold mb-1">Meta de Orçamento Mensal (R$)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={editBudget}
+                  onChange={(e) => setEditBudget(e.target.value)}
+                  placeholder="0.00"
+                  className="w-full bg-surface-2 border border-border rounded-xl px-3 py-2 text-text-primary focus:outline-hidden focus:border-primary"
+                />
+              </div>
+
+              <div>
+                <label className="block text-text-secondary font-semibold mb-1">Classificação</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditEssential(true)}
+                    className={clsx(
+                      'p-2 rounded-xl border text-center font-semibold transition-all',
+                      editEssential
+                        ? 'bg-primary-light border-primary text-primary'
+                        : 'bg-surface-2 border-border text-text-muted hover:text-text-primary'
+                    )}
+                  >
+                    Essencial
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditEssential(false)}
+                    className={clsx(
+                      'p-2 rounded-xl border text-center font-semibold transition-all',
+                      !editEssential
+                        ? 'bg-warning-bg border-warning text-warning'
+                        : 'bg-surface-2 border-border text-text-muted hover:text-text-primary'
+                    )}
+                  >
+                    Estilo de Vida
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-border">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (window.confirm(`Remover a categoria "${editing.name}"? Os lançamentos vinculados ficam sem categoria.`)) {
+                      deleteCategoryMutation.mutate();
+                    }
+                  }}
+                  disabled={deleteCategoryMutation.isPending}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-danger/40 text-danger hover:bg-danger-bg disabled:opacity-50"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Remover</span>
+                </button>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditing(null)}
+                    className="px-3 py-1.5 rounded-xl border border-border text-text-secondary hover:text-text-primary"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!editName.trim() || updateCategoryMutation.isPending}
+                    onClick={() => updateCategoryMutation.mutate()}
+                    className="px-4 py-1.5 bg-primary text-white font-semibold rounded-xl hover:bg-primary-hover disabled:opacity-50 transition-colors shadow-subtle"
+                  >
+                    {updateCategoryMutation.isPending ? 'Salvando...' : 'Salvar'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Modal de Criação de Categoria */}
       {isCreateOpen && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Nova Categoria"
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fade-in"
           onClick={() => setIsCreateOpen(false)}
         >

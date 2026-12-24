@@ -88,11 +88,22 @@ async function request<T>(method: string, path: string, data?: any, params?: Rec
 
   const response = await fetch(url, options);
 
-  // Intercepta HTTP 401: limpa token local e notifica o AuthProvider para encerrar a sessão
+  // Intercepta HTTP 401 extraindo a mensagem do backend e evita derrubar sessão no fluxo de login/verificação
   if (response.status === 401) {
-    setAccessToken(null);
-    window.dispatchEvent(new CustomEvent('auth:expired'));
-    throw new Error('Não autorizado (401)');
+    let errorDetail = 'Não autorizado (401)';
+    try {
+      const errJson = await response.json();
+      errorDetail = errJson.detail || errJson.message || errorDetail;
+    } catch {
+      // Mantém mensagem padrão quando o corpo não for JSON
+    }
+    const cleanPath = path.replace(/^\//, '');
+    const isAuthAttempt = cleanPath === 'auth/login' || cleanPath === 'auth/verify-password';
+    if (!isAuthAttempt) {
+      setAccessToken(null);
+      window.dispatchEvent(new CustomEvent('auth:expired'));
+    }
+    throw new Error(errorDetail);
   }
 
   // Extrai mensagem detalhada de erro retornada pelo backend quando disponível
